@@ -1,0 +1,512 @@
+// SIM-Klinik — Prisma Schema
+// Sumber: SIM-Klinik-Technical-Design.md (bagian 3) + BRD v1.0
+//
+// CATATAN RLS MULTI-TENANT:
+// Prisma tidak native support Postgres RLS policy. Policy RLS harus dibuat
+// lewat migration SQL manual (lihat prisma/migrations/.../migration.sql
+// setelah `prisma migrate dev` pertama kali, tambahkan policy di situ), contoh:
+//
+//   ALTER TABLE "Visit" ENABLE ROW LEVEL SECURITY;
+//   CREATE POLICY tenant_isolation ON "Visit"
+//     USING (tenant_id = current_setting('app.tenant_id')::text);
+//
+// Aplikasi WAJIB tetap filter tenantId secara eksplisit di setiap query
+// (RLS adalah defense-in-depth, bukan pengganti filter di kode).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// 1. Identitas & Tenant
+// ============================================================
+
+enum UserType {
+  PATIENT
+  STAFF
+}
+
+enum StaffRole {
+  DOCTOR
+  NURSE
+  ADMIN
+  CLINIC_ADMIN
+}
+
+enum ClinicStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+/// Identitas global — dipakai lintas klinik (pasien bisa booking ke klinik manapun)
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String
+  userType     UserType
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  patientProfile PatientProfile?
+  staffProfile   StaffProfile?
+}
+
+model PatientProfile {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  fullName    String
+  dateOfBirth DateTime
+  nik         String?  @unique
+  gender      String? // untuk demografi dashboard (BRD 4.6)
+
+  user          User                   @relation(fields: [userId], references: [id])
+  clinicRecords PatientClinicRecord[]
+  visits        Visit[]
+  medicalRecords MedicalRecord[]
+}
+
+/// Staff TETAP tenant-scoped — dokter/perawat/admin kerja di 1 klinik
+model StaffProfile {
+  id       String    @id @default(uuid())
+  userId   String    @unique
+  tenantId String
+  role     StaffRole
+
+  user   User   @relation(fields: [userId], references: [id])
+  clinic Clinic @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+}
+
+model Clinic {
+  id        String       @id @default(uuid())
+  name      String
+  slug      String       @unique
+  address   String
+  latitude  Float?
+  longitude Float?
+  status    ClinicStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+
+  staff         StaffProfile[]
+  polis         Poli[]
+  services      ClinicService[]
+  subscription  ClinicSubscription?
+}
+
+/// No. RM per klinik, terhubung ke identitas global pasien
+model PatientClinicRecord {
+  id                  String @id @default(uuid())
+  tenantId            String
+  patientProfileId    String
+  medicalRecordNumber String // format bebas per klinik
+
+  patientProfile PatientProfile @relation(fields: [patientProfileId], references: [id])
+
+  @@unique([tenantId, medicalRecordNumber])
+  @@index([tenantId, patientProfileId])
+}
+
+// ============================================================
+// 2. Struktur Klinik — Poli & Layanan
+// ============================================================
+
+/// GLOBAL — taxonomy platform, sama untuk semua klinik (dipakai search lintas tenant)
+model ServiceCategory {
+  id   String @id @default(uuid())
+  name String @unique // "Kesehatan Saraf", "Gigi & Mulut", "Vaksinasi"
+  slug String @unique
+
+  clinicServices ClinicService[]
+}
+
+/// TENANT-SCOPED — tiap klinik daftarin layanan versi mereka sendiri
+model ClinicService {
+  id                String  @id @default(uuid())
+  tenantId          String
+  serviceCategoryId String
+  poliId            String?
+  name              String
+  price             Decimal
+  isActive          Boolean @default(true)
+
+  serviceCategory ServiceCategory @relation(fields: [serviceCategoryId], references: [id])
+  clinic          Clinic          @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+}
+
+model Poli {
+  id          String  @id @default(uuid())
+  tenantId    String
+  name        String // "Poli Umum", "Poli Gigi", "Poli Anak"
+  description String?
+
+  clinic  Clinic       @relation(fields: [tenantId], references: [id])
+  doctors DoctorPoli[]
+
+  @@unique([tenantId, name])
+}
+
+model DoctorPoli {
+  id       String @id @default(uuid())
+  doctorId String
+  poliId   String
+
+  poli Poli @relation(fields: [poliId], references: [id])
+
+  @@unique([doctorId, poliId])
+}
+
+// ============================================================
+// 3. Visit & Rekam Medis (EMR)
+// ============================================================
+
+enum PaymentType {
+  BPJS
+  INSURANCE
+  GENERAL
+}
+
+model Visit {
+  id               String   @id @default(uuid())
+  tenantId         String
+  patientProfileId String
+  doctorId         String
+  paymentType      PaymentType
+  visitDate        DateTime
+  status           String   @default("scheduled") // scheduled, ongoing, completed, cancelled
+  createdAt        DateTime @default(now())
+
+  patientProfile PatientProfile     @relation(fields: [patientProfileId], references: [id])
+  medicalRecord  MedicalRecord?
+  transactions   VisitTransaction[]
+  prescription   Prescription?
+  invoice        Invoice?
+  bpjsClaim      BpjsClaim?
+  insuranceClaim InsuranceClaim?
+
+  @@index([tenantId, visitDate])
+  @@index([tenantId, patientProfileId])
+}
+
+/// Field-definition untuk dynamic form (kalau ternyata dibutuhkan —
+/// lihat catatan "Tabel Dinamis" di Open Questions technical design doc §8)
+model FieldDefinition {
+  id         String  @id @default(uuid())
+  tenantId   String
+  entityType String // "medical_record", dll
+  fieldKey   String
+  label      String
+  fieldType  String // text, number, select, date
+  options    Json?
+  isRequired Boolean @default(false)
+  order      Int     @default(0)
+
+  @@unique([tenantId, entityType, fieldKey])
+}
+
+model MedicalRecord {
+  id               String   @id @default(uuid())
+  tenantId         String
+  visitId          String   @unique
+  patientProfileId String
+  doctorId         String
+
+  // Fixed fields — universal, dibutuhkan untuk compliance & BPJS
+  chiefComplaint String?
+  diagnosis      String?
+  icd10Code      String?
+  vitalSigns     Json?
+
+  // Dynamic extension — field spesifik per klinik (hybrid approach)
+  customFields Json? @db.JsonB
+
+  createdAt DateTime @default(now())
+
+  visit          Visit          @relation(fields: [visitId], references: [id])
+  patientProfile PatientProfile @relation(fields: [patientProfileId], references: [id])
+
+  @@index([tenantId, patientProfileId])
+}
+
+// ============================================================
+// 4. Modul Transaksi (Tindakan & Konsultasi) — Freeze Mechanism
+// ============================================================
+
+enum TransactionType {
+  CONSULTATION
+  PROCEDURE
+}
+
+model ConsultationType {
+  id        String  @id @default(uuid())
+  tenantId  String
+  name      String // "Konsultasi Dokter Umum", "Konsultasi Dokter Spesialis", "Konsultasi Psikolog"
+  basePrice Decimal
+  isActive  Boolean @default(true)
+
+  doctorTariffs DoctorTariff[]
+
+  @@index([tenantId])
+}
+
+model DoctorTariff {
+  id                 String  @id @default(uuid())
+  tenantId           String
+  doctorId           String
+  consultationTypeId String
+  price              Decimal // override basePrice kalau tarif dokter ini beda
+
+  consultationType ConsultationType @relation(fields: [consultationTypeId], references: [id])
+
+  @@unique([doctorId, consultationTypeId])
+}
+
+model ProcedureType {
+  id        String  @id @default(uuid())
+  tenantId  String
+  name      String // "Jahit Luka", "Nebulizer", "Ganti Perban", "Suntik Vitamin"
+  basePrice Decimal
+  isActive  Boolean @default(true)
+
+  @@index([tenantId])
+}
+
+/// KUNCI: snapshot/freeze, BUKAN referensi live ke master data.
+/// Kenapa: kalau harga cuma direferensi live, perubahan tarif di masa depan
+/// akan ikut mengubah transaksi lama — melanggar acceptance criteria BRD.
+model VisitTransaction {
+  id          String          @id @default(uuid())
+  tenantId    String
+  visitId     String
+  type        TransactionType
+  refId       String // consultationTypeId / procedureTypeId, untuk traceability
+  description String // snapshot nama saat itu
+  price       Decimal // snapshot harga saat itu — DI-FREEZE
+  performedBy String // doctorId / staffId
+  createdAt   DateTime @default(now())
+
+  visit Visit @relation(fields: [visitId], references: [id])
+
+  @@index([tenantId, visitId])
+}
+
+// ============================================================
+// 5. Farmasi
+// ============================================================
+
+enum DispenseStatus {
+  PENDING
+  DISPENSED
+  PARTIALLY_DISPENSED
+}
+
+model Prescription {
+  id       String @id @default(uuid())
+  visitId  String @unique
+  doctorId String
+
+  visit Visit              @relation(fields: [visitId], references: [id])
+  items PrescriptionItem[]
+}
+
+model PrescriptionItem {
+  id             String         @id @default(uuid())
+  prescriptionId String
+  medicineId     String
+  dosage         String
+  quantity       Int
+  status         DispenseStatus @default(PENDING)
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id])
+  medicine     Medicine     @relation(fields: [medicineId], references: [id])
+}
+
+model Medicine {
+  id                 String  @id @default(uuid())
+  tenantId           String
+  name               String
+  stock              Int     @default(0)
+  minStockThreshold  Int     @default(10) // untuk alert stok minimum (BRD 4.4)
+  unitPrice          Decimal
+  isBpjsCovered      Boolean @default(false) // masuk formularium nasional
+  isInsuranceCovered Boolean @default(false) // simplifikasi MVP, lihat catatan di tech doc §3.5
+
+  prescriptionItems PrescriptionItem[]
+
+  @@index([tenantId])
+}
+
+// ============================================================
+// 6. Billing & Payment
+// ============================================================
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+enum ItemCategory {
+  CONSULTATION
+  PROCEDURE
+  MEDICINE
+}
+
+model Invoice {
+  id          String        @id @default(uuid())
+  tenantId    String
+  visitId     String        @unique
+  invoiceCode String // format: INV-{TENANT}-{YYYYMMDD}-{seq}
+  totalAmount Decimal
+  status      InvoiceStatus @default(UNPAID)
+  createdAt   DateTime      @default(now())
+
+  visit    Visit         @relation(fields: [visitId], references: [id])
+  items    InvoiceItem[]
+  payments Payment[]
+
+  @@unique([tenantId, invoiceCode])
+  @@index([tenantId, createdAt])
+}
+
+model InvoiceItem {
+  id          String       @id @default(uuid())
+  invoiceId   String
+  category    ItemCategory // CONSULTATION, PROCEDURE, MEDICINE
+  description String
+  quantity    Int          @default(1)
+  unitPrice   Decimal
+  subtotal    Decimal
+  coveredBy   PaymentType? // null = tanggungan pasien sendiri; BPJS/INSURANCE = di-cover
+  createdAt   DateTime     @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([invoiceId])
+}
+
+model Payment {
+  id        String      @id @default(uuid())
+  invoiceId String
+  payerType PaymentType
+  amount    Decimal
+  status    String      @default("PENDING") // PENDING, SUCCESS, FAILED
+  paidAt    DateTime?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+}
+
+model BpjsClaim {
+  id             String  @id @default(uuid())
+  visitId        String  @unique
+  bpjsCardNumber String
+  sepNumber      String? // input manual, belum integrasi API VClaim di fase ini
+  referralNumber String?
+
+  visit Visit @relation(fields: [visitId], references: [id])
+}
+
+model InsuranceClaim {
+  id                String   @id @default(uuid())
+  visitId           String   @unique
+  insuranceProvider String
+  policyNumber      String
+  coverageLimit     Decimal?
+
+  visit Visit @relation(fields: [visitId], references: [id])
+}
+
+/// Counter atomic untuk generate invoice code — hindari race condition
+/// (lihat contoh generateInvoiceCode() di tech design doc §3.6)
+model InvoiceCounter {
+  tenantId   String
+  dateKey    String
+  lastNumber Int    @default(0)
+
+  @@id([tenantId, dateKey])
+}
+
+// ============================================================
+// 7. Subscription & Entitlement
+// ============================================================
+
+enum BillingCycle {
+  MONTHS_3
+  MONTHS_6
+  MONTHS_12
+  MONTHS_24
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+/// GLOBAL — katalog paket, dikelola SuperAdmin, TIDAK pakai RLS
+model SubscriptionPlan {
+  id          String @id @default(uuid())
+  name        String @unique // "mandiri", "siap", "tumbuh_jaringan", "tumbuh_ranap"
+  displayName String
+
+  features PlanFeature[]
+  limits   PlanLimit[]
+  pricing  PlanPricing[]
+  clinicSubscriptions ClinicSubscription[]
+}
+
+model PlanFeature {
+  id         String  @id @default(uuid())
+  planId     String
+  featureKey String // "bpjs_integration", "inventory_module", "cross_branch", dst
+  enabled    Boolean @default(true)
+
+  plan SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@unique([planId, featureKey])
+}
+
+model PlanLimit {
+  id       String @id @default(uuid())
+  planId   String
+  limitKey String // "poliklinik", "akun_staff", "tenaga_kesehatan"
+  maxValue Int? // null = tanpa batas
+
+  plan SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@unique([planId, limitKey])
+}
+
+model PlanPricing {
+  id            String       @id @default(uuid())
+  planId        String
+  billingCycle  BillingCycle
+  pricePerMonth Decimal
+
+  plan SubscriptionPlan @relation(fields: [planId], references: [id])
+}
+
+/// TENANT-SCOPED — subscription aktif tiap klinik
+model ClinicSubscription {
+  id           String             @id @default(uuid())
+  tenantId     String             @unique
+  planId       String
+  billingCycle BillingCycle
+  status       SubscriptionStatus @default(TRIAL)
+  startDate    DateTime
+  endDate      DateTime
+  autoRenew    Boolean            @default(true)
+
+  clinic Clinic           @relation(fields: [tenantId], references: [id])
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+}

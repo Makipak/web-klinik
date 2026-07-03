@@ -1,0 +1,50 @@
+# --- Dependencies ---
+node_modules/
+.pnpm-store/
+
+# --- Env & secrets ---
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# --- Build output ---
+dist/
+build/
+out/
+.next/
+.turbo/
+*.tsbuildinfo
+
+# --- Prisma ---
+apps/api/generated/
+apps/api/prisma/migrations/.tmp/
+apps/api/prisma/dev.db
+apps/api/prisma/dev.db-journal
+
+# --- Vite ---
+apps/*/vite.config.ts.timestamp-*
+
+# --- Logs ---
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# --- Testing / coverage ---
+coverage/
+.nyc_output/
+
+# --- Editor / IDE ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# --- OS files ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Docker local volumes (kalau ada bind mount lokal) ---
+docker/data/
