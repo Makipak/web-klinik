@@ -43,7 +43,12 @@ Sesuai RBAC di tech design doc §5 — dua aktor ini yang sudah punya halaman:
 
 Prasyarat: Node.js >= 20, pnpm >= 9, Docker + Docker Compose.
 
-> **Pop OS / Linux native Postgres:** kalau sebelumnya sudah install Postgres native, install Docker juga (`sudo apt install docker.io docker-compose-plugin`, lalu `sudo usermod -aG docker $USER` dan re-login) supaya versi Postgres & extension konsisten dengan mesin lain. Setelah Docker jalan, Postgres native lokal bisa di-stop biar nggak bentrok port 5432 (`sudo systemctl stop postgresql`), atau ganti port native-nya kalau mau tetap dipakai untuk keperluan lain.
+> **Pop OS / Linux native Postgres:** kalau sebelumnya sudah install Postgres native, install Docker juga (`sudo apt install docker.io docker-compose-plugin`, lalu `sudo usermod -aG docker $USER` dan re-login) supaya versi Postgres & extension konsisten dengan mesin lain. Setelah Docker jalan, Postgres native lokal bisa di-stop biar nggak bentrok port 5432 (`sudo systemctl stop postgresql@<versi>-main` — cek nama service persis lewat `pg_lsclusters`, karena `postgresql.service` biasa cuma meta-unit), atau ganti port native-nya kalau mau tetap dipakai untuk keperluan lain.
+
+> **Windows (tim frontend):** jalankan semua command di bawah lewat **PowerShell atau cmd biasa** — tidak perlu Git Bash/WSL, script `dev` sudah dibuat cross-platform (pakai `dotenv-cli`/`cross-env-shell`, bukan syntax bash `${VAR:-default}`). Yang tetap wajib:
+> - **Docker Desktop** harus running (bukan Docker Engine CLI seperti di Linux) — nyalakan dulu sebelum `docker compose up -d`. Disarankan pakai WSL2 backend (default di instalasi baru) buat performa volume yang lebih baik.
+> - Step 2 di bawah (`cp .env.example .env`) — di **cmd.exe** ganti jadi `copy .env.example .env`. Di **PowerShell**, `cp` sudah jadi alias `Copy-Item` bawaan jadi bisa dipakai langsung.
+> - Line ending sudah dihandle otomatis lewat `.gitattributes` (LF di git, checkout sesuai OS) — nggak perlu ubah `core.autocrlf` manual.
 
 ```bash
 # 1. Install dependencies

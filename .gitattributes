@@ -1,0 +1,18 @@
+# Normalisasi line ending — tim dev campuran Windows (frontend) & Linux/Pop OS (backend).
+# Semua file text disimpan sebagai LF di git, di-checkout sesuai OS masing-masing
+# kecuali dikecualikan di bawah (file yang memang harus tetap LF/CRLF apapun OS-nya).
+* text=auto eol=lf
+
+# Script Windows harus tetap CRLF kalau ada
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Biner — jangan disentuh git text handling-nya
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
