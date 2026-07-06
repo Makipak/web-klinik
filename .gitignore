@@ -22,6 +22,9 @@ apps/api/prisma/migrations/.tmp/
 apps/api/prisma/dev.db
 apps/api/prisma/dev.db-journal
 
+# --- Next.js ---
+next-env.d.ts
+
 # --- Vite ---
 apps/*/vite.config.ts.timestamp-*
 

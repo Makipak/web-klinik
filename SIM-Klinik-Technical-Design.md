@@ -87,6 +87,19 @@ model Clinic {
   latitude  Float?
   longitude Float?
   status    ClinicStatus // ACTIVE, INACTIVE, SUSPENDED
+  acceptsBpjs Boolean @default(false) // dideklarasikan klinik saat daftar jadi tenant
+
+  insuranceProviders ClinicInsuranceProvider[]
+}
+
+// Asuransi perusahaan yang diterima klinik ini — diisi klinik saat registrasi (B2B onboarding)
+model ClinicInsuranceProvider {
+  id                String  @id @default(uuid())
+  tenantId          String
+  insuranceProvider String
+  isActive          Boolean @default(true)
+
+  @@unique([tenantId, insuranceProvider])
 }
 
 // No. RM per klinik, terhubung ke identitas global pasien
@@ -460,6 +473,22 @@ export class FeatureGuard implements CanActivate {
 }
 ```
 
+**Subscription lifecycle & grace period (resolved — lihat bagian 8, poin 4):**
+
+- **H- sebelum `endDate`:** kalau tenant masih punya booking aktif (`Visit.status = scheduled/ongoing`) ke depan, kirim email peringatan (background job BullMQ, cek harian) supaya klinik sempat perpanjang.
+- **Begitu `endDate` lewat & `autoRenew` gagal / tidak diperpanjang** → status jadi `EXPIRED`:
+  - Klinik **hilang dari direktori publik** (query pencarian poli/klinik WAJIB filter `ClinicSubscription.status = 'ACTIVE'`, terpisah dari `FeatureGuard` di atas yang cuma soal fitur per-paket).
+  - **Booking baru diblokir** (guard terpisah, bukan `FeatureGuard`, karena ini soal eksistensi subscription bukan fitur spesifik).
+  - **Booking yang sudah dibuat sebelum `endDate` tetap boleh jalan sampai selesai** — pasien yang sudah janjian tidak dirugikan.
+
+```typescript
+// Guard terpisah dari FeatureGuard — soal eksistensi subscription, bukan fitur
+async canAcceptNewBooking(tenantId: string): Promise<boolean> {
+  const subscription = await this.subscriptionService.getActiveSubscription(tenantId);
+  return subscription?.status === 'ACTIVE' || subscription?.status === 'TRIAL';
+}
+```
+
 ### 3.8 Dashboard — Kunjungan & Pendapatan (dari BRD §4.6)
 
 Detail requirement (BRD v1.0, 2 Juli 2026):
@@ -522,6 +551,7 @@ Booking appointment → Konsultasi & diagnosis → Invoice dibuat (kode unik)
 - Item dengan `coveredBy` terisi (BPJS/Asuransi) → boleh langsung diambil tanpa nunggu bayar
 - Item dengan `coveredBy = null` (pasien umum, ATAU obat di luar formularium BPJS) → **wajib lunas dulu**
 - Logic granular per-item, bukan percabangan berdasarkan `paymentType` pasien secara blanket
+- **Verifikasi keabsahan BPJS/asuransi (resolved):** dicek **manual oleh staf administrasi saat pasien check-in** di klinik (nomor BPJS/polis diinput ke `BpjsClaim`/`InsuranceClaim`, lihat 3.6) — bukan validasi otomatis. Integrasi VClaim/SatuSehat untuk verifikasi eligibilitas real-time tetap di luar scope MVP (lihat 6 & 9).
 
 ### 4.3 Alur Modul Transaksi — freeze tarif ke kasir
 
@@ -530,7 +560,26 @@ Input konsultasi/tindakan (dokter/perawat) → Harga di-snapshot & dikunci
         → Terkirim otomatis ke kasir (tanpa input ulang) → Invoice dibuat (akurat, tanpa selisih)
 ```
 
-### 4.4 Struktur frontend — 3 aplikasi, 1 backend
+### 4.4 Alur onboarding klinik baru — B2B self-service
+
+```
+Klinik baru buka halaman "Daftarkan Klinik" (public-site)
+        ↓
+Lihat & bandingkan paket subscription (plus-minus tiap tier, dari SubscriptionPlan/PlanFeature/PlanLimit/PlanPricing)
+        ↓
+Pilih paket + billing cycle (bulanan / tahunan)
+        ↓
+Isi profil klinik (nama, alamat, poli awal, dokter) + BPJS & asuransi perusahaan yang diterima
+        (→ Clinic.acceptsBpjs, ClinicInsuranceProvider — lihat 3.1)
+        ↓
+ClinicSubscription dibuat (status TRIAL/ACTIVE tergantung alur pembayaran)
+        ↓
+Klinik tampil di direktori publik (poli-first search) selama subscription ACTIVE
+```
+
+Ini terpisah dari alur booking pasien (4.1) — flow ini B2B (klinik → platform), bukan B2C (pasien → klinik). Lihat 3.7 untuk detail lifecycle subscription & grace period.
+
+### 4.5 Struktur frontend — 3 aplikasi, 1 backend
 
 ```
 Direktori publik (Next.js, SEO)  ─┐
@@ -615,7 +664,7 @@ updateProcedureType() { ... } // HANYA admin — sesuai requirement BRD
 1. **"Tabel dinamis"** — kemungkinan besar merujuk ke Master Tarif (BRD 4.3), bukan dynamic EMR field per klinik. Perlu konfirmasi final.
 2. **`ClinicAdmin` vs `Administrasi`** — apakah role manajemen klinik dan staff front-desk itu sama atau terpisah dengan halaman berbeda?
 3. **Batas akses data klinis untuk pasien** — seberapa detail catatan dokter yang boleh dilihat pasien sendiri lewat portal?
-4. **Grace period subscription expired** — langsung diblokir total atau ada masa tenggang sebelum dikunci?
+4. ~~**Grace period subscription expired** — langsung diblokir total atau ada masa tenggang sebelum dikunci?~~ ✅ Resolved (dikonfirmasi user, 6 Juli 2026): email peringatan dikirim sebelum `endDate` kalau masih ada booking aktif; begitu benar-benar expired → klinik hilang dari direktori & tidak bisa terima booking baru, **tapi booking yang sudah dibuat sebelumnya tetap boleh jalan sampai selesai**. Detail di 3.7.
 5. ~~**Dashboard** — perlu breakdown lebih detail soal source data & refresh interval untuk tiap chart (real-time vs cached).~~ ✅ Resolved: BRD v1.0 §4.6 sudah kasih detail lengkap, lihat bagian 3.8.
 6. **Scope multi-tenant vs BRD** — BRD v1.0 fokus ke kebutuhan fungsional operasional per-klinik, tidak menyebut SaaS/direktori publik/subscription. Dikonfirmasi user (3 Juli 2026): arsitektur **tetap B2B2C multi-tenant SaaS** sesuai keputusan di bagian 2 — BRD memang scope-nya di level operasional, bukan level bisnis SaaS.
 
@@ -629,6 +678,10 @@ updateProcedureType() { ... } // HANYA admin — sesuai requirement BRD
 - [ ] Setup awal repo (monorepo scaffold, CI/CD)
 - [ ] Integrasi SATUSEHAT & BPJS VClaim (fase lanjutan)
 - [ ] Detail auth flow (refresh token, session management)
+- [ ] Halaman B2B onboarding klinik baru (public-site) — perbandingan paket, form profil klinik, input BPJS/asuransi diterima (lihat 4.4)
+- [ ] Background job (BullMQ) — email peringatan H- sebelum `endDate` subscription kalau ada booking aktif (lihat 3.7)
+- [ ] Enforcement subscription expired — filter direktori & guard booking baru terpisah dari `FeatureGuard` (lihat 3.7)
+- [ ] Screen check-in di clinic-console untuk staf verifikasi manual BPJS/asuransi (lihat 4.2)
 
 ---
 

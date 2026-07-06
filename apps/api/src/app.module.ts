@@ -5,7 +5,7 @@ import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: ['../../.env', '.env'] }),
     PrismaModule,
     // TODO: tambah feature modules di sini seiring pengembangan, misal:
     // AuthModule, PatientsModule, VisitsModule, TransactionsModule,
