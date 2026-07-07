@@ -1,13 +1,46 @@
-// Skeleton SPA — dashboard staff klinik
-// TODO: jadwal & antrean, konsultasi, RME, farmasi, kasir, master tarif,
-// dashboard kunjungan & pendapatan (BRD §4.6)
-// (lihat tech design doc §5 — RBAC per role: Dokter, Perawat, Administrasi, ClinicAdmin)
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './auth/AuthContext';
+import RequireAuth from './auth/RequireAuth';
+import Layout from './components/Layout';
+import LoginPage from './pages/LoginPage';
+import DashboardPage from './pages/DashboardPage';
+import JadwalAntreanPage from './pages/JadwalAntreanPage';
+import KonsultasiPage from './pages/KonsultasiPage';
+import RekamMedisPage from './pages/RekamMedisPage';
+import FarmasiPage from './pages/FarmasiPage';
+import RegistrasiWalkInPage from './pages/RegistrasiWalkInPage';
+import CheckInPage from './pages/CheckInPage';
+import KasirPage from './pages/KasirPage';
+import MasterTarifPage from './pages/MasterTarifPage';
+import LanggananPage from './pages/LanggananPage';
 
 export default function App() {
   return (
-    <main style={{ fontFamily: 'system-ui', padding: '2rem' }}>
-      <h1>SIM-Klinik — Console Klinik</h1>
-      <p>Skeleton app. TODO: login staff, jadwal &amp; antrean, RME, farmasi, kasir, dashboard.</p>
-    </main>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            element={
+              <RequireAuth>
+                <Layout />
+              </RequireAuth>
+            }
+          >
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/jadwal-antrean" element={<JadwalAntreanPage />} />
+            <Route path="/konsultasi" element={<KonsultasiPage />} />
+            <Route path="/rekam-medis" element={<RekamMedisPage />} />
+            <Route path="/farmasi" element={<FarmasiPage />} />
+            <Route path="/registrasi-walkin" element={<RegistrasiWalkInPage />} />
+            <Route path="/checkin" element={<CheckInPage />} />
+            <Route path="/kasir" element={<KasirPage />} />
+            <Route path="/master-tarif" element={<MasterTarifPage />} />
+            <Route path="/langganan" element={<LanggananPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
