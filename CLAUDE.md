@@ -37,7 +37,10 @@ SIM-Klinik: SaaS multi-tenant manajemen klinik (B2B2C — SaaS untuk klinik + di
 ## Gotcha yang sudah ditemukan (jangan ulangi)
 
 - **Prisma CLI tidak baca `.env` di root monorepo** kalau command dijalankan dengan cwd di `apps/api` (misal via `pnpm --filter api ...`). Sudah di-fix: script `prisma:*` di `apps/api/package.json` di-wrap `dotenv-cli` (`dotenv -e ../../.env -- prisma ...`), dan `ConfigModule.forRoot` di `app.module.ts` pakai `envFilePath: ['../../.env', '.env']`. Kalau nambah script baru yang butuh env, ikuti pola yang sama.
-- User dev di 2 mesin (PC Windows + laptop Pop OS). Kalau ada Postgres native yang masih jalan di Pop OS, itu bentrok port 5432 dengan Docker — harus `sudo systemctl stop postgresql` dulu.
+- User dev di 2 mesin (PC Windows + laptop Pop OS). Keputusan: **selalu pakai Postgres via Docker, bukan native**, di kedua mesin, supaya port 5432 dan `.env` konsisten (lihat `docker-compose.yml`). Kalau ada Postgres native yang auto-start bentrok port 5432:
+  - Pop OS: `sudo systemctl disable --now postgresql`
+  - Windows: kalau ada instalasi native (mis. service `postgresql-x64-18` dari installer EnterpriseDB) — `Set-Service -Name "postgresql-x64-18" -StartupType Manual` lalu `Stop-Service -Name "postgresql-x64-18" -Force` (PowerShell as Administrator). Sudah dilakukan di PC ini 2026-07-07.
+  - Gejala kalau ini kejadian lagi: `pnpm db:migrate`/`db:generate` gagal dengan `P1000: Authentication failed` walau kredensial di `.env` sudah benar — cek `netstat -ano | findstr :5432` (Windows) atau `sudo lsof -i :5432` (Linux); kalau ada 2 proses listening di port yang sama, itu tandanya bentrok native vs Docker.
 
 ## Belum dikerjakan (prioritas berikutnya)
 

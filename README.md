@@ -45,10 +45,14 @@ Prasyarat: Node.js >= 20, pnpm >= 9, Docker + Docker Compose.
 
 > **Pop OS / Linux native Postgres:** kalau sebelumnya sudah install Postgres native, install Docker juga (`sudo apt install docker.io docker-compose-plugin`, lalu `sudo usermod -aG docker $USER` dan re-login) supaya versi Postgres & extension konsisten dengan mesin lain. Setelah Docker jalan, Postgres native lokal bisa di-stop biar nggak bentrok port 5432 (`sudo systemctl stop postgresql@<versi>-main` — cek nama service persis lewat `pg_lsclusters`, karena `postgresql.service` biasa cuma meta-unit), atau ganti port native-nya kalau mau tetap dipakai untuk keperluan lain.
 
+> **Windows + Laragon:** Laragon sering paket PostgreSQL dan/atau Redis sebagai service yang auto-start bareng Laragon, dan itu bentrok port dengan Postgres/Redis Docker punya proyek ini (`5432` dan `6379`). Sebelum `docker compose up -d`: buka Laragon → klik kanan komponen **PostgreSQL**/**Redis** di service list → **Stop**, lalu di **Menu → Preferences → Services** matikan "Auto start" untuk keduanya supaya tidak nyala lagi tiap Laragon dibuka. Kalau setup-nya masih error `P1000: Authentication failed` padahal `.env` sudah benar, itu tandanya service Laragon ini masih jalan — cek dengan `netstat -ano | findstr :5432`, kalau ada 2 proses listening di port yang sama berarti bentrok.
+>
 > **Windows (tim frontend):** jalankan semua command di bawah lewat **PowerShell atau cmd biasa** — tidak perlu Git Bash/WSL, script `dev` sudah dibuat cross-platform (pakai `dotenv-cli`/`cross-env-shell`, bukan syntax bash `${VAR:-default}`). Yang tetap wajib:
 > - **Docker Desktop** harus running (bukan Docker Engine CLI seperti di Linux) — nyalakan dulu sebelum `docker compose up -d`. Disarankan pakai WSL2 backend (default di instalasi baru) buat performa volume yang lebih baik.
 > - Step 2 di bawah (`cp .env.example .env`) — di **cmd.exe** ganti jadi `copy .env.example .env`. Di **PowerShell**, `cp` sudah jadi alias `Copy-Item` bawaan jadi bisa dipakai langsung.
 > - Line ending sudah dihandle otomatis lewat `.gitattributes` (LF di git, checkout sesuai OS) — nggak perlu ubah `core.autocrlf` manual.
+
+> **Cara cepat (disarankan kalau setup manual sering error, mis. tim tanpa AI agent buat debug):** jalankan `pnpm setup` setelah `pnpm install` root pertama kali (`npm i -g pnpm` kalau pnpm belum ada). Script ini otomatis jalanin step 1-4 di bawah, dan kalau `db:migrate` gagal karena port bentrok (Laragon/Postgres native/dll), dia langsung nunjukkin proses mana yang pegang port 5432/6379 supaya tinggal di-stop tanpa perlu nebak-nebak.
 
 ```bash
 # 1. Install dependencies
