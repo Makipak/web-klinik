@@ -42,44 +42,15 @@ const columns = [
     ],
   },
   {
-    title: 'REKAM MEDIS',
-    links: [
-      { label: 'Riwayat Medis Pasien', href: '/rekam-medis/riwayat' },
-      { label: 'Input Diagnosis (ICD-10)', href: '/rekam-medis/diagnosis' },
-      { label: 'E-Resep', href: '/rekam-medis/e-resep' },
-    ],
-  },
-  {
-    title: 'KONSULTASI & TINDAKAN',
-    links: [
-      { label: 'Input Konsultasi', href: '/tindakan/konsultasi' },
-      { label: 'Input Tindakan Medis', href: '/tindakan/medis' },
-      { label: 'Master Tarif', href: '/tindakan/master-tarif' },
-    ],
-  },
-  {
-    title: 'FARMASI & KASIR',
-    links: [
-      { label: 'Resep Masuk', href: '/farmasi/resep-masuk' },
-      { label: 'Stok Obat', href: '/farmasi/stok' },
-      { label: 'Pembayaran', href: '/kasir/pembayaran' },
-      { label: 'Riwayat Transaksi', href: '/kasir/riwayat' },
-    ],
-  },
-  {
-    title: 'LAPORAN',
-    links: [
-      { label: 'Laporan Keuangan', href: '/laporan/keuangan' },
-      { label: 'Laporan Kunjungan', href: '/laporan/kunjungan' },
-      { label: 'Laporan Stok Obat', href: '/laporan/stok' },
-    ],
+    title: 'INFO',
+    links: [{ label: 'Tentang Kami', href: '/tentang' }],
   },
 ];
 
 export default function Footer() {
   return (
     <footer className="bg-white px-6 md:px-16 pt-14 pb-8">
-      <div className="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-8">
+      <div className="max-w-7xl mx-auto grid grid-cols-2 gap-8">
         {columns.map((col) => (
           <div key={col.title}>
             <p className="text-xs font-semibold tracking-wide mb-4" style={{ color: LABEL }}>{col.title}</p>

@@ -17,6 +17,8 @@ function formatIdr(value: number) {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
 }
 
+const PATIENT_PORTAL_URL = process.env.NEXT_PUBLIC_PATIENT_PORTAL_URL ?? 'http://localhost:3002';
+
 export default function ClinicDetailPage({ params }: { params: { slug: string } }) {
   return (
     <main style={{ fontFamily: 'system-ui', padding: '2rem', maxWidth: 720, margin: '0 auto' }}>
@@ -50,7 +52,7 @@ export default function ClinicDetailPage({ params }: { params: { slug: string } 
       </section>
 
       <a
-        href="/login"
+        href={`${PATIENT_PORTAL_URL}/login`}
         style={{ display: 'inline-block', marginTop: '1.5rem', padding: '0.75rem 1.5rem', background: '#111', color: '#fff', borderRadius: 6, textDecoration: 'none' }}
       >
         Masuk untuk booking

@@ -9,6 +9,10 @@ const ACCENT = '#39B1D1';
 const ACCENT_SOFT = '#EAF1EE';
 const MUTED = '#6B7873';
 
+// Login sesungguhnya ("sesi" beneran) cuma ada di Patient Portal (app terpisah, port 3002) —
+// public-site cukup arahkan langsung ke sana, tanpa form login duplikat di sini.
+const PATIENT_PORTAL_URL = process.env.NEXT_PUBLIC_PATIENT_PORTAL_URL ?? 'http://localhost:3002';
+
 type MenuRole = 'guest';
 
 type MenuItem = {
@@ -147,13 +151,13 @@ export default function Navbar() {
           <nav className="flex items-center gap-1.5">
             {menuGroups.map((group) => <NavItem key={group.label} group={group} />)}
           </nav>
-          <Link href="/klinik" className="px-4 py-2.5 rounded-lg text-sm font-semibold text-white transition-colors hover:opacity-90" style={{ background: ACCENT }}>
+          <Link href="/partner" className="px-4 py-2.5 rounded-lg text-sm font-semibold text-white transition-colors hover:opacity-90" style={{ background: ACCENT }}>
             Join Klinik
           </Link>
           <div className="flex items-center gap-2">
-            <Link href="/login" className="px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors" style={{ color: INK }}>
+            <a href={`${PATIENT_PORTAL_URL}/login`} className="px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors" style={{ color: INK }}>
               Masuk
-            </Link>
+            </a>
           </div>
         </div>
 
@@ -178,12 +182,12 @@ export default function Navbar() {
         <div className="overflow-hidden">
           <div className="bg-white border-b border-gray-200 max-h-[calc(100vh-5rem)] overflow-y-auto" style={{ boxShadow: '0 16px 32px -12px rgba(22,48,43,0.15)' }}>
             <div className="flex items-center gap-2 mx-4 mt-4">
-              <Link href="/login" onClick={() => setMobileOpen(false)} className="flex-1 text-center px-4 py-2.5 rounded-xl text-sm font-medium border transition-colors" style={{ color: INK, borderColor: '#E5E9E7' }}>
+              <a href={`${PATIENT_PORTAL_URL}/login`} onClick={() => setMobileOpen(false)} className="flex-1 text-center px-4 py-2.5 rounded-xl text-sm font-medium border transition-colors" style={{ color: INK, borderColor: '#E5E9E7' }}>
                 Masuk
-              </Link>
+              </a>
             </div>
             <div className="px-4 pt-4">
-              <Link href="/klinik" onClick={() => setMobileOpen(false)} className="block w-full text-center px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-colors" style={{ background: ACCENT }}>
+              <Link href="/partner" onClick={() => setMobileOpen(false)} className="block w-full text-center px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-colors" style={{ background: ACCENT }}>
                 Join Klinik
               </Link>
             </div>

@@ -3,9 +3,7 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, ThumbsUp, Network, BedDouble, ShieldCheck, FileText, CalendarCheck, Wallet, Boxes, BarChart3 } from 'lucide-react';
 
-const FONT_IMPORT = `
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap');
-
+const PAGE_STYLES = `
 @keyframes marquee-left {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
@@ -153,7 +151,12 @@ function PriceCard({ plan, duration, open, onToggle }: { plan: Plan; duration: s
         </div>
       )}
       <div className="mt-auto p-6 pt-4">
-        <button type="button" className="w-full rounded-lg bg-[#1868DB] py-2.5 font-[Plus_Jakarta_Sans] font-bold text-white transition-colors hover:bg-[#0F4EA8]">Daftar Sekarang</button>
+        <a
+          href={`/partner/register?paket=${encodeURIComponent(plan.name)}`}
+          className="block w-full rounded-lg bg-[#1868DB] py-2.5 text-center font-[Plus_Jakarta_Sans] font-bold text-white transition-colors hover:bg-[#0F4EA8]"
+        >
+          Daftar Sekarang
+        </a>
       </div>
     </div>
   );
@@ -167,7 +170,7 @@ export default function PartnerPage() {
 
   return (
     <div className="min-h-screen bg-white font-[Inter] text-[#33424F]">
-      <style>{FONT_IMPORT}</style>
+      <style>{PAGE_STYLES}</style>
 
       {/* Hero */}
       <section className="relative overflow-hidden bg-gradient-to-b from-[#F3F8FB] to-white">

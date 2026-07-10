@@ -1,14 +1,33 @@
 import { createContext, useContext, useState, ReactNode } from 'react';
 
-// PLACEHOLDER auth context — belum wired ke JWT/API asli.
-// TODO: ganti `login()` supaya benar-benar panggil POST /auth/login,
-// simpan access token di memory + refresh token di httpOnly cookie (jangan localStorage
-// untuk token, rawan XSS), lalu isi `patientProfileId` dari response.
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+
+// Access token disimpan di memory saja (BUKAN localStorage) untuk mengurangi risiko XSS.
+// Konsekuensinya: refresh halaman browser akan logout — belum ada silent-refresh via refresh token.
+
+interface LoginResponse {
+  accessToken: string;
+  user: {
+    email: string;
+    patientProfile: { id: string; fullName: string } | null;
+  };
+}
+
+interface RegisterPayload {
+  fullName: string;
+  email: string;
+  phone: string;
+  dateOfBirth: string;
+  password: string;
+}
 
 interface AuthState {
   isAuthenticated: boolean;
   patientName: string | null;
-  login: (email: string, password: string) => void;
+  patientProfileId: string | null;
+  accessToken: string | null;
+  login: (email: string, password: string) => Promise<void>;
+  register: (payload: RegisterPayload) => Promise<void>;
   logout: () => void;
 }
 
@@ -17,20 +36,50 @@ const AuthContext = createContext<AuthState | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [patientName, setPatientName] = useState<string | null>(null);
+  const [patientProfileId, setPatientProfileId] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
 
-  function login(email: string, _password: string) {
-    // TODO: replace dengan call API asli
+  async function login(email: string, password: string) {
+    const res = await fetch(`${API_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const message = Array.isArray(data?.message) ? data.message.join(', ') : data?.message;
+      throw new Error(message ?? 'Gagal masuk');
+    }
+
+    const { accessToken: token, user } = data as LoginResponse;
+    setAccessToken(token);
+    setPatientName(user.patientProfile?.fullName ?? user.email);
+    setPatientProfileId(user.patientProfile?.id ?? null);
     setIsAuthenticated(true);
-    setPatientName(email.split('@')[0]);
+  }
+
+  async function register(payload: RegisterPayload) {
+    const res = await fetch(`${API_URL}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const message = Array.isArray(data?.message) ? data.message.join(', ') : data?.message;
+      throw new Error(message ?? 'Gagal mendaftar');
+    }
   }
 
   function logout() {
     setIsAuthenticated(false);
     setPatientName(null);
+    setPatientProfileId(null);
+    setAccessToken(null);
   }
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, patientName, login, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, patientName, patientProfileId, accessToken, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

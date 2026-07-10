@@ -1,175 +1,559 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { IdCard, Loader2, CheckCircle2, Phone, MessageSquare, ShieldCheck, Building2, Wallet, User, MapPin, Cake, AlertCircle } from 'lucide-react';
+import { Suspense, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import {
+  Check,
+  ChevronDown,
+  ThumbsUp,
+  Network,
+  BedDouble,
+  ShieldCheck,
+  Building2,
+  User,
+  Phone,
+  Mail,
+  MapPin,
+  CircleCheck,
+} from 'lucide-react';
 
-const FONT_IMPORT = `
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap');
-`;
+/* ------------------------------------------------------------------
+   Form Pendaftaran Klinik (jadi mitra/tenant SIM-Klinik) — 3 langkah:
+   Isi Data -> Pilih Paket -> Konfirmasi. Diadaptasi dari prototype
+   (klinik/src/routes/klinik/FormClinic.tsx).
 
-const PROVINCE_CODES: Record<string, string> = {
-  '11': 'Aceh', '12': 'Sumatera Utara', '13': 'Sumatera Barat', '14': 'Riau',
-  '15': 'Jambi', '16': 'Sumatera Selatan', '17': 'Bengkulu', '18': 'Lampung',
-  '19': 'Kepulauan Bangka Belitung', '21': 'Kepulauan Riau', '31': 'DKI Jakarta',
-  '32': 'Jawa Barat', '33': 'Jawa Tengah', '34': 'DI Yogyakarta', '35': 'Jawa Timur',
-  '36': 'Banten', '51': 'Bali', '52': 'Nusa Tenggara Barat', '53': 'Nusa Tenggara Timur',
-  '61': 'Kalimantan Barat', '62': 'Kalimantan Tengah', '63': 'Kalimantan Selatan',
-  '64': 'Kalimantan Timur', '65': 'Kalimantan Utara', '71': 'Sulawesi Utara',
-  '72': 'Sulawesi Tengah', '73': 'Sulawesi Selatan', '74': 'Sulawesi Tenggara',
-  '75': 'Gorontalo', '76': 'Sulawesi Barat', '81': 'Maluku', '82': 'Maluku Utara',
-  '91': 'Papua Barat', '94': 'Papua',
-};
+   Catatan: sebelumnya route ini isinya alur pendaftaran PASIEN (NIK
+   lookup) yang salah tempel dari prototype — sudah dipindah ke
+   app/pasien/page.tsx, tempat yang benar untuk alur itu.
+------------------------------------------------------------------- */
 
-type ParsedNIK = { valid: boolean; error?: string; gender?: 'Laki-laki' | 'Perempuan'; birthDate?: Date; age?: number; province?: string };
-
-function parseNIK(nikRaw: string): ParsedNIK {
-  const nik = nikRaw.trim();
-  if (nik.length !== 16 || !/^\d{16}$/.test(nik)) return { valid: false, error: 'NIK harus terdiri dari 16 digit angka.' };
-  const provinceCode = nik.slice(0, 2);
-  let day = parseInt(nik.slice(6, 8), 10);
-  const month = parseInt(nik.slice(8, 10), 10);
-  const yy = parseInt(nik.slice(10, 12), 10);
-  let gender: 'Laki-laki' | 'Perempuan' = 'Laki-laki';
-  if (day > 40) { day -= 40; gender = 'Perempuan'; }
-  if (month < 1 || month > 12 || day < 1 || day > 31) return { valid: false, error: 'Format tanggal lahir pada NIK tidak valid.' };
-  const today = new Date();
-  let year = 2000 + yy;
-  let birthDate = new Date(year, month - 1, day);
-  if (birthDate > today) { year = 1900 + yy; birthDate = new Date(year, month - 1, day); }
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const hasHadBirthday = today.getMonth() > birthDate.getMonth() || (today.getMonth() === birthDate.getMonth() && today.getDate() >= birthDate.getDate());
-  if (!hasHadBirthday) age -= 1;
-  return { valid: true, gender, birthDate, age, province: PROVINCE_CODES[provinceCode] ?? 'Wilayah tidak dikenali' };
-}
-
-const MOCK_PATIENTS = [
-  { nik: '3273010101950001', name: 'Siti Marwah', address: 'Jl. Merdeka No. 12, Bandung, Jawa Barat' },
-  { nik: '3171050506880002', name: 'Bagas Aditya', address: 'Jl. Sudirman No. 45, Jakarta Pusat, DKI Jakarta' },
+const FASKES_TYPES = [
+  'Klinik Pratama',
+  'Klinik Utama',
+  'Praktik Dokter Mandiri',
+  'Praktik Dokter Mandiri Gigi',
+  'Puskesmas',
+  'Apotek',
+  'Laboratorium',
+  'Rumah Sakit',
 ];
 
-type PaymentMethod = 'bpjs' | 'asuransi' | 'umum';
+const JABATAN_OPTIONS = ['Pemilik / Manajer Faskes', 'Dokter', 'Staf Faskes', 'Lainnya'];
 
-export default function ClinicRegisterPage() {
-  const [nik, setNik] = useState('');
-  const [status, setStatus] = useState<'idle' | 'loading' | 'found' | 'new' | 'error'>('idle');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [parsed, setParsed] = useState<ParsedNIK | null>(null);
-  const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
-  const [whatsapp, setWhatsapp] = useState('');
-  const [complaint, setComplaint] = useState('');
-  const [payment, setPayment] = useState<PaymentMethod>('bpjs');
-  const [bpjsNumber, setBpjsNumber] = useState('');
-  const [insuranceName, setInsuranceName] = useState('');
-  const [insuranceNumber, setInsuranceNumber] = useState('');
+const REFERRAL_OPTIONS = ['Google', 'Asosiasi/komunitas', 'Media sosial', 'Event', 'Lainnya'];
+
+type Plan = {
+  key: string;
+  name: string;
+  tagline: string;
+  price: string;
+  unit: string;
+  highlight: { icon: React.ReactNode; text: string } | null;
+  fitur: string[];
+};
+
+const PLANS: Plan[] = [
+  {
+    key: 'mandiri',
+    name: 'Mandiri',
+    tagline: 'Cocok untuk praktik mandiri',
+    price: 'Rp0',
+    unit: '/Gratis',
+    highlight: null,
+    fitur: ['Modul RME', '1 Poliklinik', '4 Akun', 'Tanpa Batas Pasien'],
+  },
+  {
+    key: 'siap',
+    name: 'Siap',
+    tagline: 'Cocok untuk klinik pratama',
+    price: 'Rp285ribu',
+    unit: '/bulan',
+    highlight: { icon: <ThumbsUp size={14} />, text: 'Paling populer' },
+    fitur: ['Semua di Paket Mandiri', 'Modul Pembayaran & Inventori', 'Integrasi SATUSEHAT'],
+  },
+  {
+    key: 'jaringan',
+    name: 'Tumbuh Jaringan',
+    tagline: 'Cocok untuk klinik jejaring',
+    price: 'Rp570ribu',
+    unit: '/bulan',
+    highlight: { icon: <Network size={14} />, text: 'Untuk Klinik Jejaring' },
+    fitur: ['Semua di Paket Siap', 'Integrasi Antarcabang', 'Modul Telekonsultasi'],
+  },
+  {
+    key: 'ranap',
+    name: 'Tumbuh Ranap',
+    tagline: 'Cocok untuk klinik rawat inap',
+    price: 'Rp570ribu',
+    unit: '/bulan',
+    highlight: { icon: <BedDouble size={14} />, text: 'Untuk Klinik Ranap' },
+    fitur: ['Semua di Paket Siap', 'Modul Rawat Inap', 'Modul Komisi'],
+  },
+];
+
+const PLAN_NAME_TO_KEY: Record<string, string> = PLANS.reduce(
+  (acc, plan) => ({ ...acc, [plan.name.toLowerCase()]: plan.key }),
+  {} as Record<string, string>,
+);
+
+const DURATIONS = [
+  { key: '3', label: '3 Bulan', factor: 1 },
+  { key: '6', label: '6 Bulan', factor: 0.95 },
+  { key: '12', label: '12 Bulan', factor: 0.9 },
+  { key: '24', label: '24 Bulan', factor: 0.875 },
+] as const;
+
+const STEPS = [
+  { n: 1, label: 'Lengkapi data' },
+  { n: 2, label: 'Pilih paket' },
+  { n: 3, label: 'Konfirmasi' },
+] as const;
+
+function Stepper({ current }: { current: number }) {
+  return (
+    <div className="mx-auto mb-10 flex max-w-md items-center justify-between">
+      {STEPS.map((s, i) => (
+        <div key={s.n} className="flex flex-1 items-center">
+          <div className="flex flex-col items-center gap-2">
+            <span
+              className={`grid h-9 w-9 place-items-center rounded-full font-[Plus_Jakarta_Sans] text-sm font-bold transition-colors ${
+                current > s.n ? 'bg-[#0E9C93] text-white' : current === s.n ? 'bg-[#1868DB] text-white' : 'bg-[#F3F8FB] text-[#8A9AAA]'
+              }`}
+            >
+              {current > s.n ? <Check size={16} /> : s.n}
+            </span>
+            <span className={`text-xs font-semibold ${current === s.n ? 'text-[#0B1F2E]' : 'text-[#8A9AAA]'}`}>{s.label}</span>
+          </div>
+          {i < STEPS.length - 1 && (
+            <div className={`mx-2 h-0.5 flex-1 -translate-y-3 rounded ${current > s.n ? 'bg-[#0E9C93]' : 'bg-[#E4EBF1]'}`} />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  onChange,
+  options,
+  required,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: string[];
+  required?: boolean;
+}) {
+  return (
+    <div>
+      <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">
+        {label}
+        {required && <span className="text-[#C0392B]">*</span>}
+      </label>
+      <div className="relative">
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full appearance-none rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
+        >
+          <option value="">Pilih salah satu</option>
+          {options.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+        <ChevronDown size={16} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]" />
+      </div>
+    </div>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  icon,
+  required,
+  type = 'text',
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  icon?: React.ReactNode;
+  required?: boolean;
+  type?: string;
+}) {
+  return (
+    <div>
+      <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">
+        {label}
+        {required && <span className="text-[#C0392B]">*</span>}
+      </label>
+      <div className="relative">
+        {icon && <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]">{icon}</span>}
+        <input
+          type={type}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className={`w-full rounded-lg border border-[#E4EBF1] bg-white py-3 ${icon ? 'pl-11' : 'pl-4'} pr-4 text-sm text-[#33424F] outline-none focus:border-[#1868DB]`}
+        />
+      </div>
+    </div>
+  );
+}
+
+function FormDaftarKlinik() {
+  const searchParams = useSearchParams();
+  const [step, setStep] = useState(1);
+
+  // ---- Step 1: Data Faskes ----
+  const [faskesName, setFaskesName] = useState('');
+  const [faskesPhone, setFaskesPhone] = useState('');
+  const [faskesEmail, setFaskesEmail] = useState('');
+  const [faskesAddress, setFaskesAddress] = useState('');
+  const [faskesType, setFaskesType] = useState('');
+
+  // ---- Step 1: Data Diri ----
+  const [picName, setPicName] = useState('');
+  const [picWhatsapp, setPicWhatsapp] = useState('');
+  const [picEmail, setPicEmail] = useState('');
+  const [jabatan, setJabatan] = useState('');
+  const [referral, setReferral] = useState('');
+  const [agree, setAgree] = useState(false);
+
+  // ---- Step 2: Paket ----
+  const initialPlanFromQuery = useMemo(() => {
+    const paketParam = searchParams.get('paket');
+    if (!paketParam) return 'siap';
+    return PLAN_NAME_TO_KEY[paketParam.toLowerCase()] ?? 'siap';
+  }, [searchParams]);
+
+  const planPreselected = Boolean(searchParams.get('paket'));
+
+  const [selectedPlan, setSelectedPlan] = useState<string>(initialPlanFromQuery);
+  const [duration, setDuration] = useState<(typeof DURATIONS)[number]['key']>('3');
+
   const [submitted, setSubmitted] = useState(false);
 
-  const canSubmit = useMemo(() => {
-    if (status !== 'found' && status !== 'new') return false;
-    if (!name.trim() || !whatsapp.trim() || !complaint.trim()) return false;
-    if (payment === 'bpjs' && !bpjsNumber.trim()) return false;
-    if (payment === 'asuransi' && (!insuranceName.trim() || !insuranceNumber.trim())) return false;
-    return true;
-  }, [status, name, whatsapp, complaint, payment, bpjsNumber, insuranceName, insuranceNumber]);
+  const step1Valid = useMemo(() => {
+    return Boolean(
+      faskesName.trim() &&
+        faskesPhone.trim() &&
+        faskesEmail.trim() &&
+        faskesAddress.trim() &&
+        faskesType &&
+        picName.trim() &&
+        picWhatsapp.trim() &&
+        picEmail.trim() &&
+        jabatan &&
+        referral &&
+        agree,
+    );
+  }, [faskesName, faskesPhone, faskesEmail, faskesAddress, faskesType, picName, picWhatsapp, picEmail, jabatan, referral, agree]);
 
-  const handleNikChange = (value: string) => {
-    setNik(value.replace(/\D/g, '').slice(0, 16));
-    setStatus('idle'); setParsed(null); setSubmitted(false);
-  };
+  const activePlan = PLANS.find((p) => p.key === selectedPlan)!;
+  const durationInfo = DURATIONS.find((d) => d.key === duration)!;
 
-  const handleLookup = () => {
-    const result = parseNIK(nik);
-    if (!result.valid) { setStatus('error'); setErrorMsg(result.error ?? 'NIK tidak valid.'); return; }
-    setStatus('loading'); setErrorMsg('');
-    setTimeout(() => {
-      const existing = MOCK_PATIENTS.find((p) => p.nik === nik);
-      setParsed(result);
-      if (existing) { setName(existing.name); setAddress(existing.address); setStatus('found'); }
-      else { setName(''); setAddress(''); setStatus('new'); }
-    }, 700);
-  };
+  const totalPrice = useMemo(() => {
+    if (activePlan.price === 'Rp0') return 'Rp0';
+    const numeric = parseInt(activePlan.price.replace(/\D/g, ''), 10);
+    const scaled = Math.round((numeric * durationInfo.factor) / 5) * 5;
+    return `Rp${scaled}ribu`;
+  }, [activePlan, durationInfo]);
 
-  const handleReset = () => {
-    setNik(''); setStatus('idle'); setParsed(null); setName(''); setAddress('');
-    setWhatsapp(''); setComplaint(''); setPayment('bpjs'); setBpjsNumber('');
-    setInsuranceName(''); setInsuranceNumber(''); setSubmitted(false);
-  };
+  const handleSubmit = () => setSubmitted(true);
 
   if (submitted) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-white px-6 font-[Inter]">
-        <style>{FONT_IMPORT}</style>
         <div className="max-w-md text-center">
-          <span className="mx-auto mb-6 grid h-16 w-16 place-items-center rounded-full bg-[#EAF7F1] text-[#0E9C93]"><CheckCircle2 size={32} /></span>
-          <h1 className="mb-3 font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E]">Pendaftaran berhasil</h1>
-          <p className="mb-8 text-sm leading-relaxed text-[#5C6B7A]">Terima kasih, <span className="font-semibold text-[#0B1F2E]">{name}</span>. Data pendaftaran Anda sudah kami terima.</p>
-          <button type="button" onClick={handleReset} className="rounded-lg bg-[#1868DB] px-6 py-3 font-[Plus_Jakarta_Sans] font-bold text-white hover:bg-[#0F4EA8]">Daftarkan Pasien Lain</button>
+          <span className="mx-auto mb-6 grid h-16 w-16 place-items-center rounded-full bg-[#EAF7F1] text-[#0E9C93]">
+            <CircleCheck size={32} />
+          </span>
+          <h1 className="mb-3 font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E]">Pendaftaran terkirim</h1>
+          <p className="text-sm leading-relaxed text-[#5C6B7A]">
+            Terima kasih, <span className="font-semibold text-[#0B1F2E]">{faskesName}</span>. Instruksi
+            dan bukti pembayaran akan dikirim ke <span className="font-semibold text-[#0B1F2E]">{picEmail}</span>.
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-white font-[Inter] text-[#33424F]">
-      <style>{FONT_IMPORT}</style>
-      <section className="bg-gradient-to-b from-[#F3F8FB] to-white px-6 pt-16 pb-10 md:pt-20">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="mb-2 text-sm font-bold uppercase tracking-wide text-[#0E9C93]">Pendaftaran Pasien</p>
-          <h1 className="mb-4 font-[Plus_Jakarta_Sans] text-3xl font-extrabold text-[#0B1F2E] md:text-4xl">Masukkan NIK untuk mulai mendaftar</h1>
-          <p className="text-sm leading-relaxed text-[#5C6B7A]">Data diri akan terisi otomatis jika NIK sudah pernah terdaftar.</p>
+    <div className="min-h-screen bg-white pb-32 font-[Inter] text-[#33424F]">
+      <section className="bg-gradient-to-b from-[#F3F8FB] to-white px-6 pt-14 pb-8">
+        <div className="mx-auto max-w-3xl text-center">
+          <p className="mb-2 text-sm font-bold uppercase tracking-wide text-[#0E9C93]">Form Pendaftaran</p>
+          <h1 className="mb-8 font-[Plus_Jakarta_Sans] text-3xl font-extrabold text-[#0B1F2E] md:text-4xl">Daftar Klinik</h1>
+          <Stepper current={step} />
         </div>
       </section>
 
-      <section className="mx-auto max-w-2xl px-6 pb-20">
-        <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
-          <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nomor Induk Kependudukan (NIK)</label>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <IdCard size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]" />
-              <input type="text" inputMode="numeric" value={nik} onChange={(e) => handleNikChange(e.target.value)} placeholder="Masukkan 16 digit NIK" maxLength={16} className="w-full rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm tracking-wide text-[#33424F] outline-none focus:border-[#1868DB]" />
-            </div>
-            <button type="button" onClick={handleLookup} disabled={nik.length !== 16 || status === 'loading'} className="flex items-center justify-center gap-2 rounded-lg bg-[#1868DB] px-6 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40">
-              {status === 'loading' ? <Loader2 size={16} className="animate-spin" /> : <IdCard size={16} />}
-              {status === 'loading' ? 'Mencari...' : 'Cari Data'}
-            </button>
-          </div>
-          {status === 'error' && <p className="mt-3 flex items-center gap-2 text-sm font-medium text-[#C0392B]"><AlertCircle size={15} />{errorMsg}</p>}
-          {status === 'found' && parsed && <p className="mt-3 flex items-center gap-2 text-sm font-medium text-[#0E9C93]"><CheckCircle2 size={15} />Ditemukan pasien terdaftar — data diri terisi otomatis.</p>}
-          {status === 'new' && parsed && <p className="mt-3 flex items-center gap-2 text-sm font-medium text-[#8A6D00]"><AlertCircle size={15} />NIK belum terdaftar. Data lahir terbaca dari NIK, silakan lengkapi nama & alamat.</p>}
-        </div>
-
-        {parsed && (status === 'found' || status === 'new') && (
-          <div className="mt-6 rounded-2xl border border-[#E4EBF1] bg-[#FAFCFE] p-6">
-            <p className="mb-4 text-xs font-bold uppercase tracking-wide text-[#8A9AAA]">Data terbaca dari NIK</p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="flex items-start gap-2"><Cake size={16} className="mt-0.5 shrink-0 text-[#1868DB]" /><div><p className="text-xs text-[#8A9AAA]">Tanggal Lahir</p><p className="text-sm font-semibold text-[#0B1F2E]">{parsed.birthDate?.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}</p></div></div>
-              <div className="flex items-start gap-2"><User size={16} className="mt-0.5 shrink-0 text-[#1868DB]" /><div><p className="text-xs text-[#8A9AAA]">Jenis Kelamin / Usia</p><p className="text-sm font-semibold text-[#0B1F2E]">{parsed.gender} · {parsed.age} tahun</p></div></div>
-              <div className="flex items-start gap-2"><MapPin size={16} className="mt-0.5 shrink-0 text-[#1868DB]" /><div><p className="text-xs text-[#8A9AAA]">Provinsi</p><p className="text-sm font-semibold text-[#0B1F2E]">{parsed.province}</p></div></div>
-            </div>
-          </div>
-        )}
-
-        {parsed && (status === 'found' || status === 'new') && (
-          <div className="mt-6 space-y-6 rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
-            <div><label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nama Lengkap</label><input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama sesuai KTP" disabled={status === 'found'} className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB] disabled:bg-[#F3F8FB] disabled:text-[#5C6B7A]" /></div>
-            <div><label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Alamat</label><input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Alamat domisili saat ini" disabled={status === 'found'} className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB] disabled:bg-[#F3F8FB] disabled:text-[#5C6B7A]" /></div>
-            <div><label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nomor WhatsApp</label><div className="relative"><Phone size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]" /><input type="tel" inputMode="numeric" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value.replace(/[^\d+]/g, ''))} placeholder="08xxxxxxxxxx" className="w-full rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm text-[#33424F] outline-none focus:border-[#1868DB]" /></div></div>
-            <div><label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Keluhan</label><div className="relative"><MessageSquare size={16} className="pointer-events-none absolute left-4 top-3.5 text-[#8A9AAA]" /><textarea value={complaint} onChange={(e) => setComplaint(e.target.value)} placeholder="Ceritakan keluhan yang dirasakan..." rows={3} className="w-full resize-none rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm text-[#33424F] outline-none focus:border-[#1868DB]" /></div></div>
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Cara Pembayaran</label>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[{ key: 'bpjs' as const, label: 'BPJS Kesehatan', icon: <ShieldCheck size={18} /> }, { key: 'asuransi' as const, label: 'Asuransi', icon: <Building2 size={18} /> }, { key: 'umum' as const, label: 'Umum / Pribadi', icon: <Wallet size={18} /> }].map((opt) => (
-                  <button type="button" key={opt.key} onClick={() => setPayment(opt.key)} className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm font-semibold transition-colors ${payment === opt.key ? 'border-[#1868DB] bg-[#EAF2FE] text-[#1868DB]' : 'border-[#E4EBF1] text-[#5C6B7A] hover:bg-[#F3F8FB]'}`}>{opt.icon}{opt.label}</button>
-                ))}
+      <section className="mx-auto max-w-3xl px-6">
+        {/* ---------------- STEP 1: Isi Data ---------------- */}
+        {step === 1 && (
+          <div className="space-y-8">
+            {planPreselected && (
+              <div className="flex items-center gap-2 rounded-xl border border-[#1868DB]/30 bg-[#EAF2FE] px-4 py-3">
+                <ShieldCheck size={16} className="text-[#1868DB]" />
+                <p className="text-sm text-[#0B1F2E]">
+                  Paket pilihan Anda: <span className="font-bold">{activePlan.name}</span> — bisa diubah di langkah berikutnya
+                </p>
               </div>
-              {payment === 'bpjs' && <input type="text" value={bpjsNumber} onChange={(e) => setBpjsNumber(e.target.value)} placeholder="Nomor Kartu / Peserta BPJS" className="mt-3 w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]" />}
-              {payment === 'asuransi' && <div className="mt-3 grid gap-3 sm:grid-cols-2"><input type="text" value={insuranceName} onChange={(e) => setInsuranceName(e.target.value)} placeholder="Nama Perusahaan Asuransi" className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]" /><input type="text" value={insuranceNumber} onChange={(e) => setInsuranceNumber(e.target.value)} placeholder="Nomor Polis / Kartu" className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]" /></div>}
-              {payment === 'umum' && <p className="mt-3 text-xs text-[#8A9AAA]">Pembayaran dilakukan langsung di kasir setelah pemeriksaan.</p>}
+            )}
+
+            <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
+              <div className="mb-5 flex items-center gap-2">
+                <Building2 size={18} className="text-[#1868DB]" />
+                <h2 className="font-[Plus_Jakarta_Sans] text-lg font-bold text-[#0B1F2E]">Data Fasilitas Kesehatan</h2>
+              </div>
+              <div className="space-y-5">
+                <TextField label="Nama" value={faskesName} onChange={setFaskesName} placeholder="Nama fasilitas kesehatan" required />
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <TextField label="Nomor telepon" value={faskesPhone} onChange={setFaskesPhone} placeholder="08xxxxxxxxxx" icon={<Phone size={16} />} required />
+                  <TextField label="Email" value={faskesEmail} onChange={setFaskesEmail} placeholder="email" icon={<Mail size={16} />} required type="email" />
+                </div>
+                <TextField label="Alamat" value={faskesAddress} onChange={setFaskesAddress} placeholder="Alamat lengkap fasilitas kesehatan" icon={<MapPin size={16} />} required />
+                <p className="text-xs text-[#8A9AAA]">Nomor telepon, email, dan alamat fasilitas kesehatan diperlukan untuk pembuatan akun</p>
+                <SelectField label="Tipe" value={faskesType} onChange={setFaskesType} options={FASKES_TYPES} required />
+              </div>
             </div>
-            <button type="button" onClick={() => setSubmitted(true)} disabled={!canSubmit} className="w-full rounded-lg bg-[#1868DB] py-3 font-[Plus_Jakarta_Sans] font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40">Daftar Sekarang</button>
+
+            <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
+              <div className="mb-5 flex items-center gap-2">
+                <User size={18} className="text-[#1868DB]" />
+                <h2 className="font-[Plus_Jakarta_Sans] text-lg font-bold text-[#0B1F2E]">Data Diri</h2>
+              </div>
+              <div className="space-y-5">
+                <TextField label="Nama" value={picName} onChange={setPicName} placeholder="Nama lengkap Anda" required />
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <TextField label="WhatsApp" value={picWhatsapp} onChange={setPicWhatsapp} placeholder="08xxxxxxxxxx" icon={<Phone size={16} />} required />
+                  <TextField label="Email" value={picEmail} onChange={setPicEmail} placeholder="email" icon={<Mail size={16} />} required type="email" />
+                </div>
+                <p className="text-xs text-[#8A9AAA]">Instruksi dan bukti pembayaran akan dikirim ke email di atas</p>
+                <SelectField label="Jabatan Anda" value={jabatan} onChange={setJabatan} options={JABATAN_OPTIONS} required />
+
+                <div>
+                  <label className="mb-3 block text-sm font-semibold text-[#0B1F2E]">
+                    Dari mana Anda mengetahui Aplikasi SIM Klinik? <span className="text-[#C0392B]">*</span>
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {REFERRAL_OPTIONS.map((opt) => (
+                      <button
+                        type="button"
+                        key={opt}
+                        onClick={() => setReferral(opt)}
+                        className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${
+                          referral === opt ? 'border-[#1868DB] bg-[#EAF2FE] text-[#1868DB]' : 'border-[#E4EBF1] text-[#5C6B7A] hover:bg-[#F3F8FB]'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-3 text-sm text-[#5C6B7A]">
+                  <input
+                    type="checkbox"
+                    checked={agree}
+                    onChange={(e) => setAgree(e.target.checked)}
+                    className="mt-1 h-4 w-4 shrink-0 accent-[#1868DB]"
+                  />
+                  <span>
+                    Saya menyetujui{' '}
+                    <a href="/syarat-ketentuan" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#1868DB] underline underline-offset-2">
+                      Syarat dan Ketentuan
+                    </a>{' '}
+                    dan{' '}
+                    <a href="/kebijakan-privasi" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#1868DB] underline underline-offset-2">
+                      kebijakan privasi
+                    </a>{' '}
+                    SIM Klinik
+                  </span>
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ---------------- STEP 2: Pilih Paket ---------------- */}
+        {step === 2 && (
+          <div>
+            <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl bg-[#F3F8FB] p-1.5 w-fit">
+              {DURATIONS.map((d) => (
+                <button
+                  type="button"
+                  key={d.key}
+                  onClick={() => setDuration(d.key)}
+                  className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                    duration === d.key ? 'bg-[#1868DB] text-white' : 'text-[#5C6B7A] hover:bg-white'
+                  }`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {PLANS.map((plan) => {
+                const isSelected = selectedPlan === plan.key;
+                return (
+                  <button
+                    type="button"
+                    key={plan.key}
+                    onClick={() => setSelectedPlan(plan.key)}
+                    className={`relative flex flex-col rounded-2xl border p-5 text-left transition-all ${
+                      isSelected ? 'border-[#1868DB] bg-[#EAF2FE] shadow-sm' : 'border-[#E4EBF1] bg-white hover:border-[#1868DB]/40'
+                    }`}
+                  >
+                    {isSelected && (
+                      <span className="absolute right-4 top-4 grid h-6 w-6 place-items-center rounded-full bg-[#1868DB] text-white">
+                        <Check size={14} />
+                      </span>
+                    )}
+                    <div className="mb-1 flex items-center gap-2">
+                      <ShieldCheck size={16} className="text-[#1868DB]" />
+                      <h3 className="font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{plan.name}</h3>
+                    </div>
+                    <p className="mb-3 text-xs text-[#8A9AAA]">{plan.tagline}</p>
+                    {plan.highlight && (
+                      <span className="mb-3 inline-flex w-fit items-center gap-1 rounded-full bg-[#FEF6DA] px-2.5 py-1 text-[11px] font-semibold text-[#8A6D00]">
+                        {plan.highlight.icon}
+                        {plan.highlight.text}
+                      </span>
+                    )}
+                    <p className="mb-3 font-[Plus_Jakarta_Sans] text-xl font-extrabold text-[#0B1F2E]">
+                      {plan.price}
+                      <span className="text-xs font-medium text-[#8A9AAA]">{plan.unit}</span>
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-[#5C6B7A]">
+                      {plan.fitur.map((f) => (
+                        <li key={f} className="flex items-start gap-1.5">
+                          <Check size={13} className="mt-0.5 shrink-0 text-[#0E9C93]" />
+                          {f}
+                        </li>
+                      ))}
+                    </ul>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ---------------- STEP 3: Konfirmasi ---------------- */}
+        {step === 3 && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
+              <h2 className="mb-4 font-[Plus_Jakarta_Sans] text-lg font-bold text-[#0B1F2E]">Data Faskes</h2>
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div><dt className="text-[#8A9AAA]">Nama</dt><dd className="font-semibold text-[#0B1F2E]">{faskesName}</dd></div>
+                <div><dt className="text-[#8A9AAA]">Tipe</dt><dd className="font-semibold text-[#0B1F2E]">{faskesType}</dd></div>
+                <div><dt className="text-[#8A9AAA]">Telepon</dt><dd className="font-semibold text-[#0B1F2E]">{faskesPhone}</dd></div>
+                <div><dt className="text-[#8A9AAA]">Email</dt><dd className="font-semibold text-[#0B1F2E]">{faskesEmail}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-[#8A9AAA]">Alamat</dt><dd className="font-semibold text-[#0B1F2E]">{faskesAddress}</dd></div>
+              </dl>
+            </div>
+
+            <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
+              <h2 className="mb-4 font-[Plus_Jakarta_Sans] text-lg font-bold text-[#0B1F2E]">Data Diri</h2>
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div><dt className="text-[#8A9AAA]">Nama</dt><dd className="font-semibold text-[#0B1F2E]">{picName}</dd></div>
+                <div><dt className="text-[#8A9AAA]">Jabatan</dt><dd className="font-semibold text-[#0B1F2E]">{jabatan}</dd></div>
+                <div><dt className="text-[#8A9AAA]">WhatsApp</dt><dd className="font-semibold text-[#0B1F2E]">{picWhatsapp}</dd></div>
+                <div><dt className="text-[#8A9AAA]">Email</dt><dd className="font-semibold text-[#0B1F2E]">{picEmail}</dd></div>
+              </dl>
+            </div>
+
+            <div className="rounded-2xl border border-[#1868DB] bg-[#EAF2FE] p-6">
+              <h2 className="mb-4 font-[Plus_Jakarta_Sans] text-lg font-bold text-[#0B1F2E]">Paket Dipilih</h2>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{activePlan.name}</p>
+                  <p className="text-xs text-[#5C6B7A]">Durasi {DURATIONS.find((d) => d.key === duration)?.label}</p>
+                </div>
+                <p className="font-[Plus_Jakarta_Sans] text-xl font-extrabold text-[#1868DB]">{totalPrice}</p>
+              </div>
+            </div>
           </div>
         )}
       </section>
+
+      {/* ---------------- Sticky bottom bar ---------------- */}
+      <div className="fixed bottom-0 left-0 z-30 w-full border-t border-[#E4EBF1] bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-6 py-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#8A9AAA]">Total Biaya</p>
+            {step === 1 ? (
+              <p className="text-sm text-[#5C6B7A]">Anda akan memilih paket pada halaman selanjutnya</p>
+            ) : (
+              <p className="font-[Plus_Jakarta_Sans] text-xl font-extrabold text-[#0B1F2E]">
+                {totalPrice}
+                <span className="text-xs font-medium text-[#8A9AAA]"> {activePlan.unit}</span>
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            {step > 1 && (
+              <button
+                type="button"
+                onClick={() => setStep((s) => s - 1)}
+                className="rounded-lg border border-[#E4EBF1] px-5 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-[#5C6B7A] hover:bg-[#F3F8FB]"
+              >
+                Kembali
+              </button>
+            )}
+
+            {step === 1 && (
+              <button
+                type="button"
+                disabled={!step1Valid}
+                onClick={() => setStep(2)}
+                className="rounded-lg bg-[#1868DB] px-6 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Lanjut ke Pilih Paket
+              </button>
+            )}
+
+            {step === 2 && (
+              <button
+                type="button"
+                onClick={() => setStep(3)}
+                className="rounded-lg bg-[#1868DB] px-6 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0F4EA8]"
+              >
+                Lanjut ke Konfirmasi
+              </button>
+            )}
+
+            {step === 3 && (
+              <button
+                type="button"
+                onClick={handleSubmit}
+                className="rounded-lg bg-[#0E9C93] px-6 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0C8078]"
+              >
+                Daftar Sekarang
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
+  );
+}
+
+export default function PartnerRegisterPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#8A9AAA]">Memuat...</div>}>
+      <FormDaftarKlinik />
+    </Suspense>
   );
 }

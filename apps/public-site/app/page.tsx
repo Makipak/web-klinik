@@ -26,10 +26,6 @@ const DISPLAY_ITALIC = 'font-[Plus_Jakarta_Sans] font-bold italic';
 const BODY = 'font-[Inter] font-normal';
 const MONO = 'font-[Plus_Jakarta_Sans] font-extrabold tracking-tight';
 
-const FONT_IMPORT = `
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap');
-`;
-
 const STAT_ITEMS = [
   { label: 'Kunjungan', value: '150K+', icon: <Users size={22} /> },
   { label: 'Klinik', value: '450+', icon: <Building2 size={22} /> },
@@ -204,8 +200,6 @@ export default function HomePage() {
 
   return (
     <div className={`${BODY} bg-white min-h-screen text-[#33424F] antialiased overflow-x-hidden`}>
-      <style>{FONT_IMPORT}</style>
-
       {/* Section 1: Hero */}
       <section className="w-full overflow-hidden">
         <div className="max-w-7xl mx-auto px-6 md:px-10 pt-2 pb-0 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">

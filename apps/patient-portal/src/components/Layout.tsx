@@ -1,8 +1,9 @@
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { ACCENT, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
 
 export default function Layout() {
-  const { isAuthenticated, patientName, logout } = useAuth();
+  const { patientName, logout } = useAuth();
   const navigate = useNavigate();
 
   function handleLogout() {
@@ -11,34 +12,52 @@ export default function Layout() {
   }
 
   return (
-    <div style={{ fontFamily: 'system-ui' }}>
-      <nav
+    <div style={{ fontFamily: FONT_BODY, color: INK, minHeight: '100vh' }}>
+      <header
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
-          padding: '1rem 2rem',
-          borderBottom: '1px solid #e5e7eb',
+          justifyContent: 'space-between',
+          height: 80,
+          padding: '0 2rem',
+          borderBottom: '1px solid #E5E9E7',
+          fontFamily: FONT_DISPLAY,
         }}
       >
-        <Link to="/dashboard" style={{ fontWeight: 700, textDecoration: 'none', color: '#111' }}>
-          SIM-Klinik — Portal Pasien
+        <Link to="/dashboard" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', textDecoration: 'none' }}>
+          <img src="/images/Logo.png" alt="SIM Klinik" style={{ height: 40, width: 'auto', objectFit: 'contain' }} />
+          <span style={{ fontSize: '1.125rem', fontWeight: 700, letterSpacing: '-0.01em', color: INK }}>
+            SIM Klinik <span style={{ fontWeight: 500, color: MUTED }}>— Portal Pasien</span>
+          </span>
         </Link>
-        {isAuthenticated && (
-          <div style={{ display: 'flex', gap: '1.25rem', alignItems: 'center' }}>
-            <Link to="/dashboard">Dashboard</Link>
-            <Link to="/booking">Booking</Link>
-            <Link to="/riwayat">Riwayat Kunjungan</Link>
-            <Link to="/invoice">Invoice</Link>
-            <Link to="/profil">Profil</Link>
-            <span style={{ color: '#888' }}>Halo, {patientName}</span>
-            <button onClick={handleLogout}>Keluar</button>
-          </div>
-        )}
-      </nav>
-      <div style={{ padding: '2rem' }}>
+        <nav style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', fontSize: '0.9375rem' }}>
+          <Link to="/dashboard" style={navLinkStyle}>Dashboard</Link>
+          <Link to="/booking" style={navLinkStyle}>Booking</Link>
+          <Link to="/riwayat" style={navLinkStyle}>Riwayat Kunjungan</Link>
+          <Link to="/invoice" style={navLinkStyle}>Invoice</Link>
+          <Link to="/profil" style={navLinkStyle}>Profil</Link>
+          <span style={{ color: MUTED }}>Halo, {patientName}</span>
+          <button onClick={handleLogout} style={logoutButtonStyle}>
+            Keluar
+          </button>
+        </nav>
+      </header>
+      <div style={{ padding: '2rem', maxWidth: 1180, margin: '0 auto' }}>
         <Outlet />
       </div>
     </div>
   );
 }
+
+const navLinkStyle: React.CSSProperties = { color: INK, textDecoration: 'none', fontWeight: 500 };
+
+const logoutButtonStyle: React.CSSProperties = {
+  padding: '0.5rem 1rem',
+  borderRadius: 8,
+  border: `1px solid ${ACCENT}`,
+  color: ACCENT,
+  background: 'transparent',
+  fontWeight: 600,
+  fontFamily: FONT_BODY,
+  cursor: 'pointer',
+};
