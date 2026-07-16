@@ -38,7 +38,6 @@ const columns = [
     title: 'DAFTAR PERIKSA',
     links: [
       { label: 'Pendaftaran Pasien Baru', href: '/pasien' },
-      { label: 'Cari Dokter', href: '/pasien/cari-dokter' },
     ],
   },
   {

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Mail, Lock, LogIn } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 
@@ -21,16 +21,14 @@ export default function LoginPage() {
     setErrorMsg('');
     setLoading(true);
 
-    // TODO: replace dengan call API asli POST /auth/login
-    if (!email || !password) {
-      setErrorMsg('Email dan password wajib diisi');
+    try {
+      await login(email, password);
+      navigate('/dashboard');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal masuk');
+    } finally {
       setLoading(false);
-      return;
     }
-
-    login(email, password);
-    setLoading(false);
-    navigate('/dashboard');
   };
 
   return (
@@ -106,10 +104,7 @@ export default function LoginPage() {
         </form>
 
         <p className="text-sm text-center mt-6" style={{ color: MUTED }}>
-          Belum punya akun?{' '}
-          <Link to="/register" className="font-medium" style={{ color: ACCENT }}>
-            Daftar di sini
-          </Link>
+          Akun staf dibuat oleh admin klinik Anda, bukan lewat pendaftaran mandiri.
         </p>
       </div>
     </div>
