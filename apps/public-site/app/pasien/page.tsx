@@ -1,7 +1,7 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   IdCard,
   Loader2,
@@ -16,32 +16,46 @@ import {
   Cake,
   AlertCircle,
   ChevronLeft,
+  ChevronRight,
   CalendarDays,
   Clock,
   Stethoscope,
-  Info,
+  Search,
+  X,
+  Sparkles,
 } from 'lucide-react';
 
 /* ------------------------------------------------------------------
-   Alur Pendaftaran Pasien (full page, bukan modal). Diadaptasi dari
-   prototype (klinik/src/routes/pasien/PatientPage.tsx).
+   Halaman gabungan: Cari Dokter + Pendaftaran Pasien (satu halaman,
+   satu alur). Menggantikan /pasien (form poli/klinik manual) dan
+   /pasien/cari-dokter (pencarian dokter) yang sebelumnya terpisah.
 
-   Step 1: Pilih Poli (Poli Umum / Poli Gigi — final)
-   Step 2: Pilih Klinik (difilter sesuai poli yang dipilih)
-   Step 3: Jadwal Kunjungan (tanggal, jam)
-   Step 4: Data Diri
+   Alur baru:
+   1) 'browse'    — cari dokter (nama/spesialisasi/poli) + kalender
+                     filter hari. Layanan SIM Klinik (klinik yang
+                     sudah berlangganan) SELALU tampil paling atas,
+                     baik saat halaman baru dibuka maupun saat user
+                     sedang mencari. Jadwal praktik di kartu dokter
+                     hanya INFORMASI (tidak bisa diklik/dipilih).
+   2) 'jadwal'    — muncul setelah klik "Buat Janji Temu" pada salah
+                     satu dokter. Di sinilah pasien baru memilih
+                     tanggal (dan otomatis jam sesuai jadwal dokter
+                     pada hari itu).
+   3) 'data-diri' — form NIK + data diri + pembayaran, seperti alur
+                     lama.
 
-   TERHUBUNG DENGAN /pasien/cari-dokter:
-   Di prototype (React Router), halaman ini membaca prefill lewat
-   location.state. Next.js App Router tidak punya padanan langsung
-   untuk itu, jadi prefill di sini dibaca dari QUERY PARAM
-   (?poli=&klinik=&dokter=&jam=&tanggal=&catatan=) yang dikirim
-   /pasien/cari-dokter lewat router.push().
+   Catatan: dokter yang bukan bagian dari klinik langganan SIM Klinik
+   (klinikId null) atau di luar Poli Umum/Poli Gigi belum bisa
+   dijadwalkan online — tombol "Buat Janji Temu" akan menampilkan
+   notifikasi, bukan redirect ke halaman lain (karena sekarang satu
+   halaman).
 ------------------------------------------------------------------- */
+
+// ---------- Poli & Klinik (klinik = pelanggan SIM Klinik) ----------
 
 type Poli = { id: string; label: string };
 
-// Hanya 2 poli yang tersedia untuk pendaftaran online
+// Poli yang bisa didaftarkan online HANYA tersedia di klinik pelanggan SIM Klinik
 const poliList: Poli[] = [
   { id: 'umum', label: 'Poli Umum' },
   { id: 'gigi', label: 'Poli Gigi' },
@@ -53,10 +67,10 @@ type Klinik = {
   address: string;
   initials: string;
   color: string;
-  supports: string[]; // id poli yang tersedia di klinik ini
+  supports: string[];
 };
 
-// Hanya klinik yang sudah berlangganan yang boleh masuk daftar ini
+// Hanya klinik yang sudah berlangganan SIM Klinik yang masuk daftar ini
 const klinikList: Klinik[] = [
   {
     id: 1,
@@ -84,32 +98,129 @@ const klinikList: Klinik[] = [
   },
 ];
 
-type JamSlot = { time: string; dokter: string };
+// ---------- Dokter ----------
 
-const jamSlots: JamSlot[] = [
-  { time: '08.00 - 08.30', dokter: 'dr. Ayu Kartika' },
-  { time: '08.30 - 09.00', dokter: 'dr. Ayu Kartika' },
-  { time: '09.00 - 09.30', dokter: 'dr. Rangga Saputra' },
-  { time: '09.30 - 10.00', dokter: 'dr. Rangga Saputra' },
-  { time: '10.30 - 11.00', dokter: 'dr. Salsa Amelia' },
-  { time: '13.00 - 13.30', dokter: 'dr. Ayu Kartika' },
+const DAY_LABELS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const DAY_FULL_LABELS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const MONTH_LABELS = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
 
-function generateCalendarDays() {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = today.getMonth();
-  const lastDate = new Date(year, month + 1, 0).getDate();
-  const firstDayOffset = new Date(year, month, 1).getDay();
+type DoctorSchedule = { day: number; time: string }; // 0=Minggu ... 6=Sabtu
 
-  const days: (number | null)[] = Array(firstDayOffset).fill(null);
-  for (let d = 1; d <= lastDate; d++) days.push(d);
-  return { days, todayDate: today.getDate() };
+type Doctor = {
+  id: string;
+  name: string;
+  specialization: string;
+  poli: string;
+  klinikId: number | null;
+  klinikName: string | null;
+  initials: string;
+  color: string;
+  schedules: DoctorSchedule[];
+};
+
+const AVATAR_COLORS = [
+  'bg-[#DCE7FB] text-[#123E8F]',
+  'bg-[#DFF3F1] text-[#0E7C74]',
+  'bg-[#FCEEB5] text-[#8A6D00]',
+  'bg-[#FBE1DC] text-[#B3401F]',
+  'bg-[#E6E0FA] text-[#4B2FA8]',
+];
+
+// klinikId terisi = dokter praktik di klinik pelanggan SIM Klinik (Poli Umum/Gigi).
+// klinikId null = dokter/poli di luar jaringan SIM Klinik, belum bisa dijadwalkan online.
+const rawDoctors: Omit<Doctor, 'initials' | 'color'>[] = [
+  {
+    id: 'd1', name: 'dr. Rizki Ramadhan', specialization: 'Dokter Umum', poli: 'Poli Umum',
+    klinikId: 2, klinikName: 'Klinik Muslimedika Tebet by SIM Klinik',
+    schedules: [{ day: 1, time: '08:00 - 12:00' }, { day: 3, time: '08:00 - 12:00' }, { day: 5, time: '13:00 - 17:00' }],
+  },
+  {
+    id: 'd3', name: 'drg. Bagus Wicaksono', specialization: 'Dokter Gigi', poli: 'Poli Gigi',
+    klinikId: 1, klinikName: 'Klinik Armedika Kelapa Gading by SIM Klinik',
+    schedules: [{ day: 1, time: '13:00 - 17:00' }, { day: 6, time: '09:00 - 13:00' }],
+  },
+  {
+    id: 'd6', name: 'dr. Intan Permatasari', specialization: 'Dokter Umum', poli: 'Poli Umum',
+    klinikId: 3, klinikName: 'Klinik Pintar Dermaga Raya',
+    schedules: [{ day: 0, time: '09:00 - 12:00' }, { day: 2, time: '08:00 - 12:00' }],
+  },
+  {
+    id: 'd2', name: 'dr. Amelia Putri, Sp.A', specialization: 'Spesialis Anak', poli: 'Poli Anak',
+    klinikId: null, klinikName: null,
+    schedules: [{ day: 2, time: '09:00 - 13:00' }, { day: 4, time: '09:00 - 13:00' }],
+  },
+  {
+    id: 'd4', name: 'dr. Salsabila Hidayat, Sp.KK', specialization: 'Spesialis Kulit & Kelamin', poli: 'Poli Kulit',
+    klinikId: null, klinikName: null,
+    schedules: [{ day: 3, time: '13:00 - 17:00' }, { day: 5, time: '08:00 - 12:00' }],
+  },
+  {
+    id: 'd5', name: 'dr. Fajar Nugroho, Sp.PD', specialization: 'Spesialis Penyakit Dalam', poli: 'Poli Penyakit Dalam',
+    klinikId: null, klinikName: null,
+    schedules: [{ day: 2, time: '13:00 - 17:00' }, { day: 4, time: '13:00 - 17:00' }, { day: 6, time: '08:00 - 11:00' }],
+  },
+  {
+    id: 'd7', name: 'dr. Yusuf Maulana, Sp.OG', specialization: 'Spesialis Kandungan', poli: 'Poli Kandungan',
+    klinikId: null, klinikName: null,
+    schedules: [{ day: 1, time: '09:00 - 13:00' }, { day: 6, time: '13:00 - 16:00' }],
+  },
+  {
+    id: 'd8', name: 'dr. Clara Anggraini, Sp.M', specialization: 'Spesialis Mata', poli: 'Poli Mata',
+    klinikId: null, klinikName: null,
+    schedules: [{ day: 4, time: '08:00 - 12:00' }],
+  },
+];
+
+const DOCTORS: Doctor[] = rawDoctors.map((doc, i) => ({
+  ...doc,
+  initials: doc.name.replace(/^(dr\.|drg\.)\s*/i, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase(),
+  color: AVATAR_COLORS[i % AVATAR_COLORS.length],
+}));
+
+function isSimKlinikDoctor(doc: Doctor) {
+  return doc.klinikId !== null;
 }
 
-const hariLabel = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+function mapDoctorPoliToId(poliLabel: string): string | null {
+  const normalized = poliLabel.trim().toLowerCase();
+  if (normalized === 'poli umum') return 'umum';
+  if (normalized === 'poli gigi') return 'gigi';
+  return null;
+}
 
-// ---------- Data & helper NIK (Dukcapil) ----------
+function isOnlineBookable(doc: Doctor) {
+  return isSimKlinikDoctor(doc) && mapDoctorPoliToId(doc.poli) !== null;
+}
+
+// ---------- Kalender (dipakai di step 'browse' & step 'jadwal') ----------
+
+function buildCalendarGrid(year: number, monthIndex: number) {
+  const firstOfMonth = new Date(year, monthIndex, 1);
+  const startWeekday = firstOfMonth.getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+
+  const cells: (Date | null)[] = [];
+  for (let i = 0; i < startWeekday; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, monthIndex, d));
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+function isSameDay(a: Date | null, b: Date | null) {
+  if (!a || !b) return false;
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function isPastDay(d: Date, today: Date) {
+  const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const tt = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return dd < tt;
+}
+
+// ---------- NIK (Dukcapil) ----------
 
 const PROVINCE_CODES: Record<string, string> = {
   '11': 'Aceh', '12': 'Sumatera Utara', '13': 'Sumatera Barat', '14': 'Riau',
@@ -179,7 +290,6 @@ function parseNIK(nikRaw: string): ParsedNIK {
 
 type PatientRecord = { nik: string; name: string; address: string };
 
-// Simulasi "database" pasien yang sudah pernah terdaftar di klinik.
 const MOCK_PATIENTS: PatientRecord[] = [
   { nik: '3273010101950001', name: 'Siti Marwah', address: 'Jl. Merdeka No. 12, Bandung, Jawa Barat' },
   { nik: '3171050506880002', name: 'Bagas Aditya', address: 'Jl. Sudirman No. 45, Jakarta Pusat, DKI Jakarta' },
@@ -187,69 +297,78 @@ const MOCK_PATIENTS: PatientRecord[] = [
 
 type PaymentMethod = 'bpjs' | 'asuransi' | 'umum';
 
-type Step = 'poli' | 'klinik' | 'jadwal' | 'data-diri';
+// ---------- Step ----------
+
+type Step = 'browse' | 'jadwal' | 'data-diri';
 
 const stepTitles: Record<Step, string> = {
-  poli: 'Pilih Poli',
-  klinik: 'Pilih Klinik',
+  browse: 'Cari Dokter',
   jadwal: 'Jadwal Kunjungan',
   'data-diri': 'Data Diri',
 };
 
-const stepOrder: Step[] = ['poli', 'klinik', 'jadwal', 'data-diri'];
+const stepOrder: Step[] = ['browse', 'jadwal', 'data-diri'];
 
-function resolveEntryStep(poli: Poli | null, klinik: Klinik | null, hasConfirmedSchedule: boolean): Step {
-  if (poli && klinik && hasConfirmedSchedule) return 'data-diri';
-  if (poli && klinik) return 'jadwal';
-  if (poli) return 'klinik';
-  return 'poli';
-}
-
-function PendaftaranPasien() {
+export default function PasienPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const today = useMemo(() => new Date(), []);
 
-  // Prefill dari query param, dikirim oleh /pasien/cari-dokter.
-  const prefill = useMemo(() => {
-    const poliId = searchParams.get('poli');
-    const klinikIdRaw = searchParams.get('klinik');
-    return {
-      poliId: poliId ?? null,
-      klinikId: klinikIdRaw ? Number(klinikIdRaw) : null,
-      klinikName: searchParams.get('klinikNama'),
-      doctorName: searchParams.get('dokter'),
-      scheduleTime: searchParams.get('jam'),
-      scheduleDateLabel: searchParams.get('tanggalLabel'),
-      referralNote: searchParams.get('catatan') ?? undefined,
-      originalPoliLabel: searchParams.get('poliLabel') ?? undefined,
-    };
-  }, [searchParams]);
+  const [step, setStep] = useState<Step>('browse');
 
-  const prefillPoli = prefill.poliId ? poliList.find((p) => p.id === prefill.poliId) ?? null : null;
+  // ---- Browse (cari dokter) ----
+  const [query, setQuery] = useState('');
+  const [dayFilter, setDayFilter] = useState<number | null>(null); // hari (0-6) dipakai untuk filter daftar dokter
+  const [selectedBrowseDate, setSelectedBrowseDate] = useState<Date | null>(null); // tanggal spesifik yang diklik, dipakai untuk highlight visual saja
+  const [browseViewYear, setBrowseViewYear] = useState(today.getFullYear());
+  const [browseViewMonth, setBrowseViewMonth] = useState(today.getMonth());
+  const [unavailableDoctor, setUnavailableDoctor] = useState<Doctor | null>(null);
 
-  const prefillKlinik =
-    prefillPoli && prefill.klinikId
-      ? klinikList.find((k) => k.id === prefill.klinikId && k.supports.includes(prefillPoli.id)) ?? null
-      : null;
+  const browseCalendarCells = useMemo(() => buildCalendarGrid(browseViewYear, browseViewMonth), [browseViewYear, browseViewMonth]);
+  const daysWithSchedule = useMemo(() => {
+    const set = new Set<number>();
+    DOCTORS.forEach((doc) => doc.schedules.forEach((s) => set.add(s.day)));
+    return set;
+  }, []);
 
-  const hasConfirmedSchedule = Boolean(prefill.scheduleTime && prefill.scheduleDateLabel);
+  const filteredDoctors = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return DOCTORS.filter((doc) => {
+      const matchesQuery =
+        q === '' ||
+        doc.name.toLowerCase().includes(q) ||
+        doc.specialization.toLowerCase().includes(q) ||
+        doc.poli.toLowerCase().includes(q);
+      const matchesDay = dayFilter === null || doc.schedules.some((s) => s.day === dayFilter);
+      return matchesQuery && matchesDay;
+    });
+  }, [query, dayFilter]);
 
-  const entryStep = useMemo(
-    () => resolveEntryStep(prefillPoli, prefillKlinik, hasConfirmedSchedule),
-    [prefillPoli, prefillKlinik, hasConfirmedSchedule],
+  // Layanan SIM Klinik selalu tampil paling atas — baik saat halaman baru
+  // dibuka (query kosong) maupun saat sedang mencari.
+  const simDoctors = useMemo(() => filteredDoctors.filter(isSimKlinikDoctor), [filteredDoctors]);
+  const otherDoctors = useMemo(() => filteredDoctors.filter((d) => !isSimKlinikDoctor(d)), [filteredDoctors]);
+
+  // ---- Jadwal (pilih tanggal & jam setelah "Buat Janji Temu") ----
+  const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
+  const [scheduleViewYear, setScheduleViewYear] = useState(today.getFullYear());
+  const [scheduleViewMonth, setScheduleViewMonth] = useState(today.getMonth());
+  const [appointmentDate, setAppointmentDate] = useState<Date | null>(null);
+  const [appointmentSchedule, setAppointmentSchedule] = useState<DoctorSchedule | null>(null);
+
+  const scheduleCalendarCells = useMemo(
+    () => buildCalendarGrid(scheduleViewYear, scheduleViewMonth),
+    [scheduleViewYear, scheduleViewMonth],
+  );
+  const selectedDoctorDays = useMemo(
+    () => new Set((selectedDoctor?.schedules ?? []).map((s) => s.day)),
+    [selectedDoctor],
+  );
+  const selectedKlinik = useMemo(
+    () => (selectedDoctor?.klinikId ? klinikList.find((k) => k.id === selectedDoctor.klinikId) ?? null : null),
+    [selectedDoctor],
   );
 
-  const [step, setStep] = useState<Step>(entryStep);
-
-  const [selectedPoli, setSelectedPoli] = useState<Poli | null>(prefillPoli);
-  const [selectedKlinik, setSelectedKlinik] = useState<Klinik | null>(prefillKlinik);
-
-  const [tanggal, setTanggal] = useState<number | null>(null);
-  const [jam, setJam] = useState<JamSlot | null>(
-    hasConfirmedSchedule ? { time: prefill.scheduleTime as string, dokter: prefill.doctorName ?? '-' } : null,
-  );
-  const { days, todayDate } = useMemo(() => generateCalendarDays(), []);
-
+  // ---- Data diri ----
   const [nik, setNik] = useState('');
   const [nikStatus, setNikStatus] = useState<'idle' | 'loading' | 'found' | 'new' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
@@ -267,20 +386,15 @@ function PendaftaranPasien() {
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    setSelectedPoli(prefillPoli);
-    setSelectedKlinik(prefillKlinik);
-    setStep(entryStep);
-    setTanggal(null);
-    setJam(hasConfirmedSchedule ? { time: prefill.scheduleTime as string, dokter: prefill.doctorName ?? '-' } : null);
+    // reset kalender jadwal setiap kali ganti dokter
+    setScheduleViewYear(today.getFullYear());
+    setScheduleViewMonth(today.getMonth());
+    setAppointmentDate(null);
+    setAppointmentSchedule(
+      selectedDoctor && selectedDoctor.schedules.length === 1 ? selectedDoctor.schedules[0] : null,
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefill.poliId, prefill.klinikId, prefill.scheduleTime, prefill.scheduleDateLabel]);
-
-  const filteredKlinik = useMemo(() => {
-    if (!selectedPoli) return [];
-    return klinikList.filter((k) => k.supports.includes(selectedPoli.id));
-  }, [selectedPoli]);
-
-  const canProceedJadwal = useMemo(() => Boolean(tanggal && jam), [tanggal, jam]);
+  }, [selectedDoctor]);
 
   const canSubmit = useMemo(() => {
     if (nikStatus !== 'found' && nikStatus !== 'new') return false;
@@ -294,13 +408,57 @@ function PendaftaranPasien() {
 
   const handleBack = () => {
     const idx = stepOrder.indexOf(step);
-    const entryIdx = stepOrder.indexOf(entryStep);
-    if (idx <= entryIdx) {
+    if (idx <= 0) {
       handleExit();
       return;
     }
     setStep(stepOrder[idx - 1]);
   };
+
+  const goPrevMonth = (which: 'browse' | 'jadwal') => {
+    const setYear = which === 'browse' ? setBrowseViewYear : setScheduleViewYear;
+    const setMonth = which === 'browse' ? setBrowseViewMonth : setScheduleViewMonth;
+    const month = which === 'browse' ? browseViewMonth : scheduleViewMonth;
+    if (month === 0) {
+      setMonth(11);
+      setYear((y) => y - 1);
+    } else {
+      setMonth((m) => m - 1);
+    }
+  };
+
+  const goNextMonth = (which: 'browse' | 'jadwal') => {
+    const setYear = which === 'browse' ? setBrowseViewYear : setScheduleViewYear;
+    const setMonth = which === 'browse' ? setBrowseViewMonth : setScheduleViewMonth;
+    const month = which === 'browse' ? browseViewMonth : scheduleViewMonth;
+    if (month === 11) {
+      setMonth(0);
+      setYear((y) => y + 1);
+    } else {
+      setMonth((m) => m + 1);
+    }
+  };
+
+  const handleBuatJanji = (doc: Doctor) => {
+    if (!isOnlineBookable(doc)) {
+      setUnavailableDoctor(doc);
+      return;
+    }
+    setUnavailableDoctor(null);
+    setSelectedDoctor(doc);
+    setStep('jadwal');
+  };
+
+  const handlePickAppointmentDate = (date: Date) => {
+    if (!selectedDoctor) return;
+    if (isPastDay(date, today)) return;
+    const schedule = selectedDoctor.schedules.find((s) => s.day === date.getDay());
+    if (!schedule) return; // tanggal tidak sesuai hari praktik dokter
+    setAppointmentDate(date);
+    setAppointmentSchedule(schedule);
+  };
+
+  const canProceedJadwal = useMemo(() => Boolean(appointmentDate && appointmentSchedule), [appointmentDate, appointmentSchedule]);
 
   const handleNikChange = (value: string) => {
     const digitsOnly = value.replace(/\D/g, '').slice(0, 16);
@@ -342,11 +500,14 @@ function PendaftaranPasien() {
   };
 
   const handleReset = () => {
-    setStep(entryStep);
-    setSelectedPoli(prefillPoli);
-    setSelectedKlinik(prefillKlinik);
-    setTanggal(null);
-    setJam(hasConfirmedSchedule ? { time: prefill.scheduleTime as string, dokter: prefill.doctorName ?? '-' } : null);
+    setStep('browse');
+    setQuery('');
+    setDayFilter(null);
+    setSelectedBrowseDate(null);
+    setUnavailableDoctor(null);
+    setSelectedDoctor(null);
+    setAppointmentDate(null);
+    setAppointmentSchedule(null);
     setNik('');
     setNikStatus('idle');
     setParsed(null);
@@ -362,21 +523,10 @@ function PendaftaranPasien() {
   };
 
   const jadwalDisplay = useMemo(() => {
-    if (prefill.scheduleDateLabel && jam) {
-      return `${prefill.scheduleDateLabel} · ${jam.time} (${jam.dokter})`;
-    }
-    if (tanggal && jam) {
-      return `${tanggal} — ${jam.time} (${jam.dokter})`;
-    }
-    return '-';
-  }, [prefill.scheduleDateLabel, tanggal, jam]);
-
-  const referralBanner = prefill.referralNote ? (
-    <div className="mb-6 flex items-start gap-2 rounded-lg border border-[#D9E8FC] bg-[#EAF2FE] px-4 py-3 text-xs text-[#0F4EA8]">
-      <Info size={15} className="mt-0.5 shrink-0" />
-      <span>{prefill.referralNote}</span>
-    </div>
-  ) : null;
+    if (!appointmentDate || !appointmentSchedule) return '-';
+    const label = appointmentDate.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return `${label} · ${appointmentSchedule.time}`;
+  }, [appointmentDate, appointmentSchedule]);
 
   if (submitted) {
     return (
@@ -387,9 +537,10 @@ function PendaftaranPasien() {
           </span>
           <h1 className="mb-3 font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E]">Pendaftaran berhasil</h1>
           <p className="mb-8 text-sm leading-relaxed text-[#5C6B7A]">
-            Terima kasih, <span className="font-semibold text-[#0B1F2E]">{name}</span>. Data pendaftaran
-            Anda di <span className="font-semibold text-[#0B1F2E]">{selectedKlinik?.name}</span> sudah kami
-            terima. Silakan tunggu panggilan dari petugas untuk proses selanjutnya.
+            Terima kasih, <span className="font-semibold text-[#0B1F2E]">{name}</span>. Janji temu Anda
+            dengan <span className="font-semibold text-[#0B1F2E]">{selectedDoctor?.name}</span> di{' '}
+            <span className="font-semibold text-[#0B1F2E]">{selectedDoctor?.klinikName}</span> sudah kami
+            terima. Silakan tunggu konfirmasi dari petugas klinik.
           </p>
           <button
             type="button"
@@ -405,9 +556,9 @@ function PendaftaranPasien() {
 
   return (
     <div className="min-h-screen bg-white font-[Inter] text-[#33424F]">
-      {/* Header halaman + step indicator */}
+      {/* Header + step indicator */}
       <section className="bg-gradient-to-b from-[#F3F8FB] to-white px-6 pt-10 pb-6 md:pt-14">
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto max-w-5xl">
           <div className="mb-6 flex items-center gap-2">
             <button
               type="button"
@@ -420,177 +571,294 @@ function PendaftaranPasien() {
             <p className="text-sm font-bold uppercase tracking-wide text-[#0E9C93]">Pendaftaran Pasien</p>
           </div>
 
-          <div className="mb-5 flex items-center gap-2">
+          <div className="mb-5 flex items-center gap-2 max-w-2xl">
             {stepOrder.map((s) => {
               const currentIdx = stepOrder.indexOf(step);
               const i = stepOrder.indexOf(s);
               const isActive = i === currentIdx;
               const isDone = i < currentIdx;
               return (
-                <div key={s} className="flex flex-1 items-center gap-2">
-                  <div className="h-1.5 flex-1 rounded-full transition-colors" style={{ background: isActive || isDone ? '#1868DB' : '#E4EBF1' }} />
-                </div>
+                <div key={s} className="h-1.5 flex-1 rounded-full transition-colors" style={{ background: isActive || isDone ? '#1868DB' : '#E4EBF1' }} />
               );
             })}
           </div>
 
           <h1 className="font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E] md:text-3xl">{stepTitles[step]}</h1>
+          {step === 'browse' && (
+            <p className="mt-2 max-w-xl text-sm text-[#5C6B7A]">
+              Cari dokter berdasarkan nama, spesialisasi, atau poli. Layanan dari klinik pelanggan SIM
+              Klinik selalu ditampilkan terlebih dahulu.
+            </p>
+          )}
         </div>
       </section>
 
-      <section className="mx-auto max-w-2xl px-6 pb-20">
-        {/* ---- STEP 1: Pilih Poli ---- */}
-        {step === 'poli' && (
-          <>
-            {referralBanner}
-            <div className="rounded-2xl border border-[#E4EBF1] bg-white shadow-sm">
-              {poliList.map((p) => (
-                <div key={p.id} className="flex items-center justify-between border-b border-[#E4EBF1] px-6 py-4 last:border-0">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#EAF2FE] text-[#1868DB]">
-                      <Stethoscope size={16} />
-                    </span>
-                    <span className="font-semibold text-[15px] text-[#0B1F2E]">{p.label}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPoli(p);
-                      setSelectedKlinik(null);
-                      setStep('klinik');
-                    }}
-                    className="shrink-0 rounded-lg border border-[#1868DB] px-5 py-1.5 text-sm font-semibold text-[#1868DB] hover:bg-[#EAF2FE]"
-                  >
-                    Pilih
-                  </button>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {/* ---- STEP 2: Pilih Klinik ---- */}
-        {step === 'klinik' && (
-          <>
-            {referralBanner}
-            <div className="rounded-2xl border border-[#E4EBF1] bg-white shadow-sm">
-              {filteredKlinik.map((k) => (
-                <div key={k.id} className="flex items-center gap-4 border-b border-[#E4EBF1] px-6 py-4 last:border-0">
-                  <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg font-bold text-white" style={{ background: k.color }}>
-                    {k.initials}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-[15px] text-[#0B1F2E]">{k.name}</p>
-                    <p className="mt-1 flex items-start gap-1 text-xs text-[#8A9AAA]">
-                      <MapPin size={12} className="mt-0.5 shrink-0" />
-                      {k.address}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedKlinik(k);
-                      setStep('jadwal');
-                    }}
-                    className="shrink-0 rounded-lg border border-[#1868DB] px-5 py-1.5 text-sm font-semibold text-[#1868DB] hover:bg-[#EAF2FE]"
-                  >
-                    Pilih
-                  </button>
-                </div>
-              ))}
-              {filteredKlinik.length === 0 && (
-                <p className="px-6 py-8 text-center text-sm text-[#8A9AAA]">Tidak ada klinik yang tersedia untuk poli ini.</p>
+      {/* ---------------- STEP: browse (cari dokter) ---------------- */}
+      {step === 'browse' && (
+        <>
+          <div className="sticky top-0 z-20 border-b border-[#E4EBF1] bg-white/95 px-6 py-4 backdrop-blur">
+            <div className="relative mx-auto max-w-xl">
+              <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari nama dokter, spesialisasi, atau poli..."
+                className="w-full rounded-full border border-[#E4EBF1] bg-white py-3 pl-11 pr-11 text-sm text-[#33424F] shadow-sm outline-none focus:border-[#1868DB]"
+              />
+              {query && (
+                <button type="button" onClick={() => setQuery('')} className="absolute right-4 top-1/2 -translate-y-1/2 text-[#8A9AAA] hover:text-[#33424F]" aria-label="Hapus pencarian">
+                  <X size={16} />
+                </button>
               )}
             </div>
-          </>
-        )}
-
-        {/* ---- STEP 3: Jadwal Kunjungan ---- */}
-        {step === 'jadwal' && (
-          <div className="space-y-6">
-            {referralBanner}
-
-            <div className="rounded-lg bg-[#F3F8FB] px-4 py-3 text-xs space-y-1">
-              <p className="text-[#5C6B7A]">Poli: <span className="font-semibold text-[#0B1F2E]">{selectedPoli?.label}</span></p>
-              <p className="text-[#5C6B7A]">Klinik: <span className="font-semibold text-[#0B1F2E]">{selectedKlinik?.name}</span></p>
-            </div>
-
-            <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
-              <label className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-[#0B1F2E]">
-                <CalendarDays size={15} className="text-[#1868DB]" />
-                Tanggal Kunjungan
-              </label>
-              <div className="grid grid-cols-7 gap-1 text-center text-xs text-[#8A9AAA] mb-2">
-                {hariLabel.map((h) => <span key={h}>{h}</span>)}
-              </div>
-              <div className="grid grid-cols-7 gap-1">
-                {days.map((d, i) => {
-                  if (d === null) return <div key={i} />;
-                  const isPast = d < todayDate;
-                  const isSelected = tanggal === d;
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      disabled={isPast}
-                      onClick={() => setTanggal(d)}
-                      className="aspect-square rounded-md text-sm flex items-center justify-center transition-colors"
-                      style={{
-                        color: isPast ? '#D1D5DB' : isSelected ? '#fff' : '#0B1F2E',
-                        background: isSelected ? '#1868DB' : 'transparent',
-                        fontWeight: isSelected ? 600 : 400,
-                      }}
-                    >
-                      {d}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
-              <label className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-[#0B1F2E]">
-                <Clock size={15} className="text-[#1868DB]" />
-                Jam Konsultasi
-              </label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {jamSlots.map((j) => {
-                  const isSelected = jam?.time === j.time;
-                  return (
-                    <button
-                      key={j.time}
-                      type="button"
-                      onClick={() => setJam(j)}
-                      className={`rounded-lg border px-4 py-3 text-left transition-colors ${isSelected ? 'border-[#1868DB] bg-[#EAF2FE]' : 'border-[#E4EBF1] hover:bg-[#F3F8FB]'}`}
-                    >
-                      <p className="text-sm font-semibold text-[#0B1F2E]">{j.time}</p>
-                      <p className="text-xs text-[#8A9AAA]">{j.dokter}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setStep('data-diri')}
-              disabled={!canProceedJadwal}
-              className="w-full rounded-lg bg-[#1868DB] py-3 font-[Plus_Jakarta_Sans] font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Lanjut ke Data Diri
-            </button>
           </div>
-        )}
 
-        {/* ---- STEP 4: Data Diri ---- */}
-        {step === 'data-diri' && (
-          <div className="space-y-6">
-            <div className="rounded-lg bg-[#F3F8FB] px-4 py-3 text-xs space-y-1">
-              <p className="text-[#5C6B7A]">Poli: <span className="font-semibold text-[#0B1F2E]">{selectedPoli?.label}</span></p>
-              <p className="text-[#5C6B7A]">Klinik: <span className="font-semibold text-[#0B1F2E]">{selectedKlinik?.name}</span></p>
-              <p className="text-[#5C6B7A]">Jadwal: <span className="font-semibold text-[#0B1F2E]">{jadwalDisplay}</span></p>
+          <section className="mx-auto max-w-6xl px-6 pb-20 pt-6">
+            {unavailableDoctor && (
+              <div className="mb-6 flex items-start gap-3 rounded-lg border border-[#F5D9B8] bg-[#FEF6EA] px-4 py-3 text-sm text-[#8A6D00]">
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                <div className="flex-1">
+                  <p>
+                    Anda memilih <span className="font-semibold">{unavailableDoctor.name}</span> dari{' '}
+                    <span className="font-semibold">{unavailableDoctor.poli}</span>, namun poli ini belum
+                    tersedia untuk pendaftaran online. Saat ini pendaftaran online hanya melayani Poli
+                    Umum &amp; Poli Gigi di klinik yang sudah berlangganan SIM Klinik — silakan pilih
+                    dokter lain, atau hubungi klinik terkait langsung.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setUnavailableDoctor(null)} aria-label="Tutup" className="shrink-0 text-[#8A6D00] hover:opacity-70">
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+
+            <div className="grid gap-8 md:grid-cols-[320px_1fr]">
+              {/* Kalender filter hari */}
+              <div className="sticky top-24 h-fit rounded-2xl border border-[#E4EBF1] bg-white p-5 shadow-sm">
+                <div className="mb-4 flex items-center justify-between">
+                  <button type="button" onClick={() => goPrevMonth('browse')} className="grid h-8 w-8 place-items-center rounded-lg text-[#5C6B7A] hover:bg-[#F3F8FB]" aria-label="Bulan sebelumnya">
+                    <ChevronLeft size={18} />
+                  </button>
+                  <p className="font-[Plus_Jakarta_Sans] text-sm font-bold text-[#0B1F2E]">{MONTH_LABELS[browseViewMonth]} {browseViewYear}</p>
+                  <button type="button" onClick={() => goNextMonth('browse')} className="grid h-8 w-8 place-items-center rounded-lg text-[#5C6B7A] hover:bg-[#F3F8FB]" aria-label="Bulan berikutnya">
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+
+                <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-semibold text-[#8A9AAA]">
+                  {DAY_LABELS.map((d) => <span key={d} className="py-1">{d}</span>)}
+                </div>
+
+                <div className="grid grid-cols-7 gap-1">
+                  {browseCalendarCells.map((date, i) => {
+                    if (!date) return <span key={i} />;
+                    const hasSchedule = daysWithSchedule.has(date.getDay());
+                    const isSelected = isSameDay(date, selectedBrowseDate);
+                    const isToday = isSameDay(date, today);
+                    return (
+                      <button
+                        type="button"
+                        key={i}
+                        onClick={() => {
+                          if (isSameDay(date, selectedBrowseDate)) {
+                            setSelectedBrowseDate(null);
+                            setDayFilter(null);
+                          } else {
+                            setSelectedBrowseDate(date);
+                            setDayFilter(date.getDay());
+                          }
+                        }}
+                        className={`relative flex h-9 w-9 items-center justify-center rounded-full text-sm transition-colors ${
+                          isSelected ? 'bg-[#1868DB] font-bold text-white' : isToday ? 'border border-[#1868DB] text-[#1868DB] font-semibold' : 'text-[#33424F] hover:bg-[#F3F8FB]'
+                        }`}
+                      >
+                        {date.getDate()}
+                        {hasSchedule && !isSelected && <span className="absolute bottom-1 h-1 w-1 rounded-full bg-[#0E9C93]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {dayFilter !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDayFilter(null);
+                      setSelectedBrowseDate(null);
+                    }}
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-[#E4EBF1] py-2 text-sm font-semibold text-[#5C6B7A] hover:bg-[#F3F8FB]"
+                  >
+                    <X size={14} />
+                    Hapus filter hari
+                  </button>
+                )}
+
+                <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-[#8A9AAA]">
+                  <CalendarDays size={14} className="mt-0.5 shrink-0" />
+                  Klik tanggal untuk melihat dokter yang praktik di hari itu. Titik hijau menandakan ada jadwal praktik.
+                </p>
+              </div>
+
+              {/* Hasil */}
+              <div>
+                {/* --- Layanan SIM Klinik (selalu di atas) --- */}
+                <div className="mb-3 flex items-center gap-2">
+                  <span className="grid h-6 w-6 place-items-center rounded-full bg-[#EAF2FE] text-[#1868DB]">
+                    <Sparkles size={13} />
+                  </span>
+                  <p className="font-[Plus_Jakarta_Sans] text-sm font-bold text-[#0B1F2E]">Layanan SIM Klinik</p>
+                </div>
+
+                {simDoctors.length === 0 ? (
+                  <div className="mb-8 rounded-2xl border border-dashed border-[#E4EBF1] bg-[#FAFCFE] p-6 text-center text-sm text-[#8A9AAA]">
+                    Tidak ada dokter SIM Klinik yang cocok dengan pencarian Anda.
+                  </div>
+                ) : (
+                  <div className="mb-8 grid gap-4 sm:grid-cols-2">
+                    {simDoctors.map((doc) => (
+                      <DoctorCard key={doc.id} doc={doc} highlighted onBuatJanji={() => handleBuatJanji(doc)} />
+                    ))}
+                  </div>
+                )}
+
+                {/* --- Dokter lainnya (di luar SIM Klinik) --- */}
+                {otherDoctors.length > 0 && (
+                  <>
+                    <div className="mb-3 flex items-center gap-2">
+                      <span className="grid h-6 w-6 place-items-center rounded-full bg-[#F3F8FB] text-[#5C6B7A]">
+                        <Stethoscope size={13} />
+                      </span>
+                      <p className="font-[Plus_Jakarta_Sans] text-sm font-bold text-[#0B1F2E]">Dokter Lainnya</p>
+                      <span className="text-xs text-[#8A9AAA]">(belum tersedia untuk pendaftaran online)</span>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {otherDoctors.map((doc) => (
+                        <DoctorCard key={doc.id} doc={doc} highlighted={false} onBuatJanji={() => handleBuatJanji(doc)} />
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {simDoctors.length === 0 && otherDoctors.length === 0 && (
+                  <div className="rounded-2xl border border-dashed border-[#E4EBF1] bg-[#FAFCFE] p-10 text-center">
+                    <p className="font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">Tidak ada dokter ditemukan</p>
+                    <p className="mt-1 text-sm text-[#8A9AAA]">Coba ubah kata kunci atau pilih hari lain.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* ---------------- STEP: jadwal ---------------- */}
+      {step === 'jadwal' && selectedDoctor && (
+        <section className="mx-auto max-w-2xl px-6 pb-20">
+          <div className="mb-6 flex items-center gap-4 rounded-2xl border border-[#E4EBF1] bg-white p-5 shadow-sm">
+            <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-full font-[Plus_Jakarta_Sans] text-sm font-bold ${selectedDoctor.color}`}>
+              {selectedDoctor.initials}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{selectedDoctor.name}</p>
+              <p className="text-xs text-[#8A9AAA]">{selectedDoctor.specialization} · {selectedDoctor.poli}</p>
+              {selectedKlinik && (
+                <p className="mt-1 flex items-center gap-1 text-xs text-[#5C6B7A]">
+                  <Building2 size={12} className="shrink-0 text-[#0E9C93]" />
+                  {selectedKlinik.name}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
+            <label className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-[#0B1F2E]">
+              <CalendarDays size={15} className="text-[#1868DB]" />
+              Pilih Tanggal Kunjungan
+            </label>
+
+            <div className="mb-4 flex items-center justify-between">
+              <button type="button" onClick={() => goPrevMonth('jadwal')} className="grid h-8 w-8 place-items-center rounded-lg text-[#5C6B7A] hover:bg-[#F3F8FB]" aria-label="Bulan sebelumnya">
+                <ChevronLeft size={18} />
+              </button>
+              <p className="font-[Plus_Jakarta_Sans] text-sm font-bold text-[#0B1F2E]">{MONTH_LABELS[scheduleViewMonth]} {scheduleViewYear}</p>
+              <button type="button" onClick={() => goNextMonth('jadwal')} className="grid h-8 w-8 place-items-center rounded-lg text-[#5C6B7A] hover:bg-[#F3F8FB]" aria-label="Bulan berikutnya">
+                <ChevronRight size={18} />
+              </button>
             </div>
 
+            <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-semibold text-[#8A9AAA]">
+              {DAY_LABELS.map((d) => <span key={d} className="py-1">{d}</span>)}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1">
+              {scheduleCalendarCells.map((date, i) => {
+                if (!date) return <span key={i} />;
+                const isPractDay = selectedDoctorDays.has(date.getDay());
+                const isPast = isPastDay(date, today);
+                const isDisabled = isPast || !isPractDay;
+                const isSelected = isSameDay(date, appointmentDate);
+                return (
+                  <button
+                    type="button"
+                    key={i}
+                    disabled={isDisabled}
+                    onClick={() => handlePickAppointmentDate(date)}
+                    className="relative flex h-9 w-9 items-center justify-center rounded-full text-sm transition-colors"
+                    style={{
+                      color: isDisabled ? '#D1D5DB' : isSelected ? '#fff' : '#0B1F2E',
+                      background: isSelected ? '#1868DB' : 'transparent',
+                      fontWeight: isSelected ? 600 : 400,
+                      cursor: isDisabled ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {date.getDate()}
+                    {isPractDay && !isPast && !isSelected && <span className="absolute bottom-1 h-1 w-1 rounded-full bg-[#0E9C93]" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-[#8A9AAA]">
+              <Clock size={14} className="mt-0.5 shrink-0" />
+              Hanya tanggal sesuai hari praktik {selectedDoctor.name} yang bisa dipilih (ditandai titik hijau).
+            </p>
+
+            {appointmentDate && appointmentSchedule && (
+              <div className="mt-5 flex items-center gap-3 rounded-xl border border-[#1868DB] bg-[#EAF2FE] px-4 py-3">
+                <Clock size={16} className="shrink-0 text-[#1868DB]" />
+                <div>
+                  <p className="text-sm font-semibold text-[#0B1F2E]">
+                    {appointmentDate.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                  </p>
+                  <p className="text-xs text-[#5C6B7A]">Jam {appointmentSchedule.time}</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setStep('data-diri')}
+            disabled={!canProceedJadwal}
+            className="mt-6 w-full rounded-lg bg-[#1868DB] py-3 font-[Plus_Jakarta_Sans] font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Lanjut ke Data Diri
+          </button>
+        </section>
+      )}
+
+      {/* ---------------- STEP: data-diri ---------------- */}
+      {step === 'data-diri' && selectedDoctor && (
+        <section className="mx-auto max-w-2xl px-6 pb-20">
+          <div className="mb-6 rounded-lg bg-[#F3F8FB] px-4 py-3 text-xs space-y-1">
+            <p className="text-[#5C6B7A]">Dokter: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.name}</span></p>
+            <p className="text-[#5C6B7A]">Poli: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.poli}</span></p>
+            <p className="text-[#5C6B7A]">Klinik: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.klinikName}</span></p>
+            <p className="text-[#5C6B7A]">Jadwal: <span className="font-semibold text-[#0B1F2E]">{jadwalDisplay}</span></p>
+          </div>
+
+          <div className="space-y-6">
             <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
               <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nomor Induk Kependudukan (NIK)</label>
               <p className="mb-3 text-xs leading-relaxed text-[#8A9AAA]">
@@ -794,16 +1062,77 @@ function PendaftaranPasien() {
               </div>
             )}
           </div>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }
 
-export default function PasienPage() {
+// ---------- Kartu dokter (di step 'browse'; jadwal hanya info, tidak bisa diklik) ----------
+
+function DoctorCard({ doc, highlighted, onBuatJanji }: { doc: Doctor; highlighted: boolean; onBuatJanji: () => void }) {
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center text-sm text-[#8A9AAA]">Memuat...</div>}>
-      <PendaftaranPasien />
-    </Suspense>
+    <div
+      className={`flex flex-col rounded-2xl border bg-white p-5 shadow-sm transition-shadow hover:shadow-md ${
+        highlighted ? 'border-[#1868DB]/30' : 'border-[#E4EBF1]'
+      }`}
+    >
+      <div className="mb-3 flex items-center gap-3">
+        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-full font-[Plus_Jakarta_Sans] text-sm font-bold ${doc.color}`}>{doc.initials}</span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{doc.name}</p>
+          <p className="text-xs text-[#8A9AAA]">{doc.specialization}</p>
+        </div>
+        {highlighted && (
+          <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#1868DB]">
+            SIM Klinik
+          </span>
+        )}
+      </div>
+
+      <div className="mb-1 flex items-center gap-2 text-xs text-[#5C6B7A]">
+        <MapPin size={13} className="shrink-0 text-[#1868DB]" />
+        {doc.poli}
+      </div>
+
+      {doc.klinikName ? (
+        <div className="mb-4 flex items-start gap-2 text-xs text-[#8A9AAA]">
+          <Building2 size={13} className="mt-0.5 shrink-0 text-[#0E9C93]" />
+          {doc.klinikName}
+        </div>
+      ) : (
+        <div className="mb-4 flex items-start gap-2 text-xs text-[#8A9AAA]">
+          <Building2 size={13} className="mt-0.5 shrink-0 text-[#C7D2DB]" />
+          Klinik belum terdaftar di SIM Klinik
+        </div>
+      )}
+
+      {/* Jadwal: informasi saja, tidak bisa diklik/dipilih di sini */}
+      <div className="mb-4">
+        <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#0B1F2E]">
+          <Clock size={13} className="text-[#1868DB]" />
+          Jadwal praktik
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {doc.schedules.map((s, i) => (
+            <span
+              key={i}
+              className="rounded-full border border-[#E4EBF1] bg-[#F3F8FB] px-3 py-1 text-[11px] font-medium text-[#5C6B7A]"
+            >
+              {DAY_FULL_LABELS[s.day]} · {s.time}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onBuatJanji}
+        className="mt-auto flex items-center justify-center gap-2 rounded-lg bg-[#1868DB] py-2.5 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0F4EA8]"
+      >
+        <Stethoscope size={15} />
+        Buat Janji Temu
+      </button>
+    </div>
   );
 }

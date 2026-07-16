@@ -31,17 +31,9 @@ type MenuGroup = {
 const menuGroups: MenuGroup[] = [
   { label: 'Beranda', href: '/', allowedRoles: ['guest'] },
   {
-    label: 'Daftar Periksa',
-    allowedRoles: ['guest'],
-    items: [
-      { label: 'Pendaftaran Pasien Baru', href: '/pasien' },
-      { label: 'Cari Dokter', href: '/pasien/cari-dokter' },
-    ],
-  },
+    label: 'Daftar Periksa', href:'/pasien', allowedRoles: ['guest'],},
   {
-    label: 'Info',
-    allowedRoles: ['guest'],
-    items: [{ label: 'Tentang Kami', href: '/tentang', publicForGuest: true }],
+    label: 'Info', href: '/tentang', allowedRoles: ['guest'],
   },
 ];
 
