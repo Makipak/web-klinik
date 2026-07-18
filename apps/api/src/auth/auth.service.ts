@@ -25,23 +25,49 @@ export class AuthService {
   async register(dto: RegisterDto) {
     const passwordHash = await bcrypt.hash(dto.password, PASSWORD_SALT_ROUNDS);
 
+    const existing = await this.prisma.user.findUnique({
+      where: { phone: dto.phone },
+      include: { patientProfile: true, staffProfile: true },
+    });
+
+    // Nomor ini sudah punya akun (passwordHash terisi) — tidak boleh didaftarkan ulang.
+    if (existing && existing.passwordHash) {
+      throw new ConflictException('Nomor HP tersebut sudah terdaftar, silakan login');
+    }
+    // Nomor ini terpakai oleh akun staff — endpoint publik ini khusus pasien.
+    if (existing && existing.userType !== 'PATIENT') {
+      throw new ConflictException('Nomor HP tersebut sudah terdaftar');
+    }
+
     let user: UserWithProfiles;
     try {
-      user = await this.prisma.user.create({
-        data: {
-          email: dto.email,
-          phone: dto.phone,
-          passwordHash,
-          userType: 'PATIENT',
-          patientProfile: {
-            create: {
-              fullName: dto.fullName,
-              dateOfBirth: new Date(dto.dateOfBirth),
+      if (existing) {
+        // Klaim akun: nomor ini sebelumnya guest/walk-in (tanpa password).
+        // Data fullName/dateOfBirth yang sudah ada TIDAK ditimpa — cuma
+        // menambahkan email+password, supaya orang lain yang kebetulan tahu
+        // nomor HP ini tidak bisa mengubah identitas pasien yang sudah tercatat.
+        user = await this.prisma.user.update({
+          where: { id: existing.id },
+          data: { email: dto.email, passwordHash },
+          include: { patientProfile: true, staffProfile: true },
+        });
+      } else {
+        user = await this.prisma.user.create({
+          data: {
+            email: dto.email,
+            phone: dto.phone,
+            passwordHash,
+            userType: 'PATIENT',
+            patientProfile: {
+              create: {
+                fullName: dto.fullName,
+                dateOfBirth: new Date(dto.dateOfBirth),
+              },
             },
           },
-        },
-        include: { patientProfile: true, staffProfile: true },
-      });
+          include: { patientProfile: true, staffProfile: true },
+        });
+      }
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const target = (err.meta?.target as string[] | undefined)?.join(', ') ?? 'email/phone';
@@ -58,7 +84,7 @@ export class AuthService {
       where: { email: dto.email },
       include: { patientProfile: true, staffProfile: true },
     });
-    if (!user) throw new UnauthorizedException('Email atau password salah');
+    if (!user || !user.passwordHash) throw new UnauthorizedException('Email atau password salah');
 
     const passwordMatches = await bcrypt.compare(dto.password, user.passwordHash);
     if (!passwordMatches) throw new UnauthorizedException('Email atau password salah');

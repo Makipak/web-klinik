@@ -15,7 +15,13 @@ import {
   Mail,
   MapPin,
   CircleCheck,
+  AlertCircle,
+  Loader2,
+  Lock,
 } from 'lucide-react';
+import { apiPost, ApiError } from '../../../lib/api';
+
+const CLINIC_CONSOLE_URL = process.env.NEXT_PUBLIC_CLINIC_CONSOLE_URL ?? 'http://localhost:3003';
 
 /* ------------------------------------------------------------------
    Form Pendaftaran Klinik (jadi mitra/tenant SIM-Klinik) — 3 langkah:
@@ -223,6 +229,8 @@ function FormDaftarKlinik() {
   const [picName, setPicName] = useState('');
   const [picWhatsapp, setPicWhatsapp] = useState('');
   const [picEmail, setPicEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [jabatan, setJabatan] = useState('');
   const [referral, setReferral] = useState('');
   const [agree, setAgree] = useState(false);
@@ -239,6 +247,8 @@ function FormDaftarKlinik() {
   const [selectedPlan, setSelectedPlan] = useState<string>(initialPlanFromQuery);
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]['key']>('3');
 
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'submitting' | 'error'>('idle');
+  const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   const step1Valid = useMemo(() => {
@@ -251,11 +261,27 @@ function FormDaftarKlinik() {
         picName.trim() &&
         picWhatsapp.trim() &&
         picEmail.trim() &&
+        password.length >= 8 &&
+        password === confirmPassword &&
         jabatan &&
         referral &&
         agree,
     );
-  }, [faskesName, faskesPhone, faskesEmail, faskesAddress, faskesType, picName, picWhatsapp, picEmail, jabatan, referral, agree]);
+  }, [
+    faskesName,
+    faskesPhone,
+    faskesEmail,
+    faskesAddress,
+    faskesType,
+    picName,
+    picWhatsapp,
+    picEmail,
+    password,
+    confirmPassword,
+    jabatan,
+    referral,
+    agree,
+  ]);
 
   const activePlan = PLANS.find((p) => p.key === selectedPlan)!;
   const durationInfo = DURATIONS.find((d) => d.key === duration)!;
@@ -267,7 +293,29 @@ function FormDaftarKlinik() {
     return `Rp${scaled}ribu`;
   }, [activePlan, durationInfo]);
 
-  const handleSubmit = () => setSubmitted(true);
+  const handleSubmit = async () => {
+    if (!step1Valid || submitStatus === 'submitting') return;
+    setSubmitStatus('submitting');
+    setSubmitError('');
+    try {
+      // Bikin Clinic + akun CLINIC_ADMIN sungguhan. Step "Pilih Paket"/durasi di
+      // atas masih kosmetik untuk sekarang — belum ada ClinicSubscription yang
+      // dibuat (butuh seed SubscriptionPlan & alur billing, di luar scope ini).
+      await apiPost('/clinics/register', {
+        clinicName: faskesName,
+        clinicAddress: faskesAddress,
+        picName,
+        picEmail,
+        picPhone: picWhatsapp,
+        password,
+      });
+      setSubmitStatus('idle');
+      setSubmitted(true);
+    } catch (err) {
+      setSubmitStatus('error');
+      setSubmitError(err instanceof ApiError ? err.message : 'Gagal mendaftar, silakan coba lagi.');
+    }
+  };
 
   if (submitted) {
     return (
@@ -276,11 +324,18 @@ function FormDaftarKlinik() {
           <span className="mx-auto mb-6 grid h-16 w-16 place-items-center rounded-full bg-[#EAF7F1] text-[#0E9C93]">
             <CircleCheck size={32} />
           </span>
-          <h1 className="mb-3 font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E]">Pendaftaran terkirim</h1>
-          <p className="text-sm leading-relaxed text-[#5C6B7A]">
-            Terima kasih, <span className="font-semibold text-[#0B1F2E]">{faskesName}</span>. Instruksi
-            dan bukti pembayaran akan dikirim ke <span className="font-semibold text-[#0B1F2E]">{picEmail}</span>.
+          <h1 className="mb-3 font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E]">Pendaftaran berhasil</h1>
+          <p className="mb-8 text-sm leading-relaxed text-[#5C6B7A]">
+            Terima kasih, <span className="font-semibold text-[#0B1F2E]">{faskesName}</span>. Akun Anda
+            sudah aktif — silakan login ke Console Klinik pakai email{' '}
+            <span className="font-semibold text-[#0B1F2E]">{picEmail}</span> dan password yang barusan dibuat.
           </p>
+          <a
+            href={`${CLINIC_CONSOLE_URL}/login`}
+            className="inline-block rounded-lg bg-[#1868DB] px-6 py-3 font-[Plus_Jakarta_Sans] font-bold text-white hover:bg-[#0F4EA8]"
+          >
+            Login ke Console Klinik
+          </a>
         </div>
       </div>
     );
@@ -338,6 +393,17 @@ function FormDaftarKlinik() {
                   <TextField label="Email" value={picEmail} onChange={setPicEmail} placeholder="email" icon={<Mail size={16} />} required type="email" />
                 </div>
                 <p className="text-xs text-[#8A9AAA]">Instruksi dan bukti pembayaran akan dikirim ke email di atas</p>
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <TextField label="Password" value={password} onChange={setPassword} placeholder="Minimal 8 karakter" icon={<Lock size={16} />} required type="password" />
+                  <TextField label="Konfirmasi Password" value={confirmPassword} onChange={setConfirmPassword} placeholder="Ulangi password" icon={<Lock size={16} />} required type="password" />
+                </div>
+                {password && confirmPassword && password !== confirmPassword && (
+                  <p className="flex items-center gap-2 text-xs font-medium text-[#C0392B]">
+                    <AlertCircle size={13} />
+                    Password tidak cocok
+                  </p>
+                )}
+                <p className="text-xs text-[#8A9AAA]">Password ini dipakai untuk login ke Console Klinik setelah pendaftaran</p>
                 <SelectField label="Jabatan Anda" value={jabatan} onChange={setJabatan} options={JABATAN_OPTIONS} required />
 
                 <div>
@@ -483,6 +549,13 @@ function FormDaftarKlinik() {
                 <p className="font-[Plus_Jakarta_Sans] text-xl font-extrabold text-[#1868DB]">{totalPrice}</p>
               </div>
             </div>
+
+            {submitStatus === 'error' && (
+              <p className="flex items-center gap-2 rounded-lg bg-[#FBE1DC] px-4 py-3 text-sm font-medium text-[#C0392B]">
+                <AlertCircle size={15} />
+                {submitError}
+              </p>
+            )}
           </div>
         )}
       </section>
@@ -538,9 +611,11 @@ function FormDaftarKlinik() {
               <button
                 type="button"
                 onClick={handleSubmit}
-                className="rounded-lg bg-[#0E9C93] px-6 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0C8078]"
+                disabled={submitStatus === 'submitting'}
+                className="flex items-center justify-center gap-2 rounded-lg bg-[#0E9C93] px-6 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0C8078] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Daftar Sekarang
+                {submitStatus === 'submitting' && <Loader2 size={16} className="animate-spin" />}
+                {submitStatus === 'submitting' ? 'Mendaftarkan...' : 'Daftar Sekarang'}
               </button>
             )}
           </div>

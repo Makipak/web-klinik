@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  IdCard,
   Loader2,
   CheckCircle2,
   Phone,
@@ -11,9 +10,7 @@ import {
   ShieldCheck,
   Building2,
   Wallet,
-  User,
   MapPin,
-  Cake,
   AlertCircle,
   ChevronLeft,
   ChevronRight,
@@ -24,6 +21,7 @@ import {
   X,
   Sparkles,
 } from 'lucide-react';
+import { apiPost, ApiError } from '../../lib/api';
 
 /* ------------------------------------------------------------------
    Halaman gabungan: Cari Dokter + Pendaftaran Pasien (satu halaman,
@@ -41,8 +39,14 @@ import {
                      satu dokter. Di sinilah pasien baru memilih
                      tanggal (dan otomatis jam sesuai jadwal dokter
                      pada hari itu).
-   3) 'data-diri' — form NIK + data diri + pembayaran, seperti alur
-                     lama.
+   3) 'data-diri' — form data diri (nama, tanggal lahir, HP) + keluhan +
+                     pembayaran. TIDAK ada field NIK di sini secara sengaja:
+                     NIK yang diisi sendiri pasien lewat form publik tidak
+                     terverifikasi (belum ada integrasi Dukcapil), jadi NIK
+                     baru diminta staf saat pasien check-in fisik di klinik
+                     (lihat SIM-Klinik-Technical-Design.md §3.1). Submit di
+                     step ini memanggil POST /patients/guest (identitas
+                     pasien tanpa akun) yang sudah ada di backend.
 
    Catatan: dokter yang bukan bagian dari klinik langganan SIM Klinik
    (klinikId null) atau di luar Poli Umum/Poli Gigi belum bisa
@@ -220,81 +224,6 @@ function isPastDay(d: Date, today: Date) {
   return dd < tt;
 }
 
-// ---------- NIK (Dukcapil) ----------
-
-const PROVINCE_CODES: Record<string, string> = {
-  '11': 'Aceh', '12': 'Sumatera Utara', '13': 'Sumatera Barat', '14': 'Riau',
-  '15': 'Jambi', '16': 'Sumatera Selatan', '17': 'Bengkulu', '18': 'Lampung',
-  '19': 'Kepulauan Bangka Belitung', '21': 'Kepulauan Riau', '31': 'DKI Jakarta',
-  '32': 'Jawa Barat', '33': 'Jawa Tengah', '34': 'DI Yogyakarta', '35': 'Jawa Timur',
-  '36': 'Banten', '51': 'Bali', '52': 'Nusa Tenggara Barat', '53': 'Nusa Tenggara Timur',
-  '61': 'Kalimantan Barat', '62': 'Kalimantan Tengah', '63': 'Kalimantan Selatan',
-  '64': 'Kalimantan Timur', '65': 'Kalimantan Utara', '71': 'Sulawesi Utara',
-  '72': 'Sulawesi Tengah', '73': 'Sulawesi Selatan', '74': 'Sulawesi Tenggara',
-  '75': 'Gorontalo', '76': 'Sulawesi Barat', '81': 'Maluku', '82': 'Maluku Utara',
-  '91': 'Papua Barat', '94': 'Papua',
-};
-
-type ParsedNIK = {
-  valid: boolean;
-  error?: string;
-  gender?: 'Laki-laki' | 'Perempuan';
-  birthDate?: Date;
-  age?: number;
-  province?: string;
-};
-
-function parseNIK(nikRaw: string): ParsedNIK {
-  const nik = nikRaw.trim();
-  if (nik.length !== 16 || !/^\d{16}$/.test(nik)) {
-    return { valid: false, error: 'NIK harus terdiri dari 16 digit angka.' };
-  }
-
-  const provinceCode = nik.slice(0, 2);
-  let day = parseInt(nik.slice(6, 8), 10);
-  const month = parseInt(nik.slice(8, 10), 10);
-  const yy = parseInt(nik.slice(10, 12), 10);
-
-  let gender: 'Laki-laki' | 'Perempuan' = 'Laki-laki';
-  if (day > 40) {
-    day -= 40;
-    gender = 'Perempuan';
-  }
-
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return { valid: false, error: 'Format tanggal lahir pada NIK tidak valid.' };
-  }
-
-  const today = new Date();
-  let year = 2000 + yy;
-  let birthDate = new Date(year, month - 1, day);
-  if (birthDate > today) {
-    year = 1900 + yy;
-    birthDate = new Date(year, month - 1, day);
-  }
-
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const hasHadBirthdayThisYear =
-    today.getMonth() > birthDate.getMonth() ||
-    (today.getMonth() === birthDate.getMonth() && today.getDate() >= birthDate.getDate());
-  if (!hasHadBirthdayThisYear) age -= 1;
-
-  return {
-    valid: true,
-    gender,
-    birthDate,
-    age,
-    province: PROVINCE_CODES[provinceCode] ?? 'Wilayah tidak dikenali',
-  };
-}
-
-type PatientRecord = { nik: string; name: string; address: string };
-
-const MOCK_PATIENTS: PatientRecord[] = [
-  { nik: '3273010101950001', name: 'Siti Marwah', address: 'Jl. Merdeka No. 12, Bandung, Jawa Barat' },
-  { nik: '3171050506880002', name: 'Bagas Aditya', address: 'Jl. Sudirman No. 45, Jakarta Pusat, DKI Jakarta' },
-];
-
 type PaymentMethod = 'bpjs' | 'asuransi' | 'umum';
 
 // ---------- Step ----------
@@ -369,13 +298,8 @@ export default function PasienPage() {
   );
 
   // ---- Data diri ----
-  const [nik, setNik] = useState('');
-  const [nikStatus, setNikStatus] = useState<'idle' | 'loading' | 'found' | 'new' | 'error'>('idle');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [parsed, setParsed] = useState<ParsedNIK | null>(null);
-
   const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [complaint, setComplaint] = useState('');
   const [payment, setPayment] = useState<PaymentMethod>('bpjs');
@@ -383,6 +307,8 @@ export default function PasienPage() {
   const [insuranceName, setInsuranceName] = useState('');
   const [insuranceNumber, setInsuranceNumber] = useState('');
 
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'submitting' | 'error'>('idle');
+  const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
@@ -397,12 +323,11 @@ export default function PasienPage() {
   }, [selectedDoctor]);
 
   const canSubmit = useMemo(() => {
-    if (nikStatus !== 'found' && nikStatus !== 'new') return false;
-    if (!name.trim() || !whatsapp.trim() || !complaint.trim()) return false;
+    if (!name.trim() || !dateOfBirth || !whatsapp.trim() || !complaint.trim()) return false;
     if (payment === 'bpjs' && !bpjsNumber.trim()) return false;
     if (payment === 'asuransi' && (!insuranceName.trim() || !insuranceNumber.trim())) return false;
     return true;
-  }, [nikStatus, name, whatsapp, complaint, payment, bpjsNumber, insuranceName, insuranceNumber]);
+  }, [name, dateOfBirth, whatsapp, complaint, payment, bpjsNumber, insuranceName, insuranceNumber]);
 
   const handleExit = () => router.back();
 
@@ -460,43 +385,27 @@ export default function PasienPage() {
 
   const canProceedJadwal = useMemo(() => Boolean(appointmentDate && appointmentSchedule), [appointmentDate, appointmentSchedule]);
 
-  const handleNikChange = (value: string) => {
-    const digitsOnly = value.replace(/\D/g, '').slice(0, 16);
-    setNik(digitsOnly);
-    setNikStatus('idle');
-    setParsed(null);
-  };
-
-  const handleLookup = () => {
-    const result = parseNIK(nik);
-    if (!result.valid) {
-      setNikStatus('error');
-      setErrorMsg(result.error ?? 'NIK tidak valid.');
-      return;
-    }
-
-    setNikStatus('loading');
-    setErrorMsg('');
-
-    setTimeout(() => {
-      const existing = MOCK_PATIENTS.find((p) => p.nik === nik);
-      setParsed(result);
-      if (existing) {
-        setName(existing.name);
-        setAddress(existing.address);
-        setNikStatus('found');
-      } else {
-        setName('');
-        setAddress('');
-        setNikStatus('new');
-      }
-    }, 700);
-  };
-
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSubmit) return;
-    // TODO: kirim ke API pendaftaran
-    setSubmitted(true);
+    setSubmitStatus('submitting');
+    setSubmitError('');
+    try {
+      // Identitas pasien (tanpa akun, tanpa NIK) — lihat kebijakan NIK di
+      // SIM-Klinik-Technical-Design.md §3.1. Kalau nomor HP ini sudah pernah
+      // dipakai sebelumnya, backend mengembalikan identitas yang sama
+      // (isNewPatient: false) tanpa menimpa data lama.
+      await apiPost<{ userId: string; patientProfileId: string; isNewPatient: boolean }>('/patients/guest', {
+        fullName: name,
+        phone: whatsapp,
+        dateOfBirth,
+      });
+      // TODO: kirim sisa data booking (poli/dokter/jadwal/keluhan/payment) ke POST /visits begitu modul itu ada
+      setSubmitStatus('idle');
+      setSubmitted(true);
+    } catch (err) {
+      setSubmitStatus('error');
+      setSubmitError(err instanceof ApiError ? err.message : 'Gagal mendaftar, silakan coba lagi.');
+    }
   };
 
   const handleReset = () => {
@@ -508,17 +417,16 @@ export default function PasienPage() {
     setSelectedDoctor(null);
     setAppointmentDate(null);
     setAppointmentSchedule(null);
-    setNik('');
-    setNikStatus('idle');
-    setParsed(null);
     setName('');
-    setAddress('');
+    setDateOfBirth('');
     setWhatsapp('');
     setComplaint('');
     setPayment('bpjs');
     setBpjsNumber('');
     setInsuranceName('');
     setInsuranceNumber('');
+    setSubmitStatus('idle');
+    setSubmitError('');
     setSubmitted(false);
   };
 
@@ -859,208 +767,135 @@ export default function PasienPage() {
           </div>
 
           <div className="space-y-6">
-            <div className="rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
-              <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nomor Induk Kependudukan (NIK)</label>
-              <p className="mb-3 text-xs leading-relaxed text-[#8A9AAA]">
-                Data diri akan terisi otomatis jika NIK sudah pernah terdaftar. Kalau pasien baru,
-                tanggal lahir dan jenis kelamin tetap terbaca langsung dari NIK.
-              </p>
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <div className="relative flex-1">
-                  <IdCard size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]" />
+            <div className="space-y-6 rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nama Lengkap</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Nama lengkap"
+                  className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Tanggal Lahir</label>
+                <input
+                  type="date"
+                  value={dateOfBirth}
+                  onChange={(e) => setDateOfBirth(e.target.value)}
+                  max={today.toISOString().slice(0, 10)}
+                  className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nomor WhatsApp</label>
+                <div className="relative">
+                  <Phone size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]" />
                   <input
-                    type="text"
+                    type="tel"
                     inputMode="numeric"
-                    value={nik}
-                    onChange={(e) => handleNikChange(e.target.value)}
-                    placeholder="Masukkan 16 digit NIK"
-                    maxLength={16}
-                    className="w-full rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm tracking-wide text-[#33424F] outline-none focus:border-[#1868DB]"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value.replace(/[^\d+]/g, ''))}
+                    placeholder="08xxxxxxxxxx"
+                    className="w-full rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={handleLookup}
-                  disabled={nik.length !== 16 || nikStatus === 'loading'}
-                  className="flex items-center justify-center gap-2 rounded-lg bg-[#1868DB] px-6 py-3 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {nikStatus === 'loading' ? <Loader2 size={16} className="animate-spin" /> : <IdCard size={16} />}
-                  {nikStatus === 'loading' ? 'Mencari...' : 'Cari Data'}
-                </button>
+                <p className="mt-2 text-xs leading-relaxed text-[#8A9AAA]">
+                  NIK tidak diminta di sini — petugas akan memintanya saat Anda check-in di klinik
+                  sambil mencocokkan KTP asli.
+                </p>
               </div>
 
-              {nikStatus === 'error' && (
-                <p className="mt-3 flex items-center gap-2 text-sm font-medium text-[#C0392B]">
-                  <AlertCircle size={15} />
-                  {errorMsg}
-                </p>
-              )}
-              {nikStatus === 'found' && parsed && (
-                <p className="mt-3 flex items-center gap-2 text-sm font-medium text-[#0E9C93]">
-                  <CheckCircle2 size={15} />
-                  Ditemukan pasien terdaftar — data diri terisi otomatis.
-                </p>
-              )}
-              {nikStatus === 'new' && parsed && (
-                <p className="mt-3 flex items-center gap-2 text-sm font-medium text-[#8A6D00]">
-                  <AlertCircle size={15} />
-                  NIK belum terdaftar. Data lahir terbaca dari NIK, silakan lengkapi nama & alamat.
-                </p>
-              )}
-            </div>
-
-            {parsed && (nikStatus === 'found' || nikStatus === 'new') && (
-              <div className="rounded-2xl border border-[#E4EBF1] bg-[#FAFCFE] p-6">
-                <p className="mb-4 text-xs font-bold uppercase tracking-wide text-[#8A9AAA]">Data terbaca dari NIK</p>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="flex items-start gap-2">
-                    <Cake size={16} className="mt-0.5 shrink-0 text-[#1868DB]" />
-                    <div>
-                      <p className="text-xs text-[#8A9AAA]">Tanggal Lahir</p>
-                      <p className="text-sm font-semibold text-[#0B1F2E]">
-                        {parsed.birthDate?.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <User size={16} className="mt-0.5 shrink-0 text-[#1868DB]" />
-                    <div>
-                      <p className="text-xs text-[#8A9AAA]">Jenis Kelamin / Usia</p>
-                      <p className="text-sm font-semibold text-[#0B1F2E]">{parsed.gender} · {parsed.age} tahun</p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <MapPin size={16} className="mt-0.5 shrink-0 text-[#1868DB]" />
-                    <div>
-                      <p className="text-xs text-[#8A9AAA]">Provinsi (kode wilayah NIK)</p>
-                      <p className="text-sm font-semibold text-[#0B1F2E]">{parsed.province}</p>
-                    </div>
-                  </div>
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Keluhan</label>
+                <div className="relative">
+                  <MessageSquare size={16} className="pointer-events-none absolute left-4 top-3.5 text-[#8A9AAA]" />
+                  <textarea
+                    value={complaint}
+                    onChange={(e) => setComplaint(e.target.value)}
+                    placeholder="Ceritakan keluhan yang dirasakan..."
+                    rows={3}
+                    className="w-full resize-none rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
+                  />
                 </div>
               </div>
-            )}
 
-            {parsed && (nikStatus === 'found' || nikStatus === 'new') && (
-              <div className="space-y-6 rounded-2xl border border-[#E4EBF1] bg-white p-6 shadow-sm">
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nama Lengkap</label>
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Cara Pembayaran</label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {[
+                    { key: 'bpjs' as const, label: 'BPJS Kesehatan', icon: <ShieldCheck size={18} /> },
+                    { key: 'asuransi' as const, label: 'Asuransi', icon: <Building2 size={18} /> },
+                    { key: 'umum' as const, label: 'Umum / Pribadi', icon: <Wallet size={18} /> },
+                  ].map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.key}
+                      onClick={() => setPayment(opt.key)}
+                      className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm font-semibold transition-colors ${
+                        payment === opt.key ? 'border-[#1868DB] bg-[#EAF2FE] text-[#1868DB]' : 'border-[#E4EBF1] text-[#5C6B7A] hover:bg-[#F3F8FB]'
+                      }`}
+                    >
+                      {opt.icon}
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {payment === 'bpjs' && (
                   <input
                     type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Nama sesuai KTP"
-                    disabled={nikStatus === 'found'}
-                    className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB] disabled:bg-[#F3F8FB] disabled:text-[#5C6B7A]"
+                    value={bpjsNumber}
+                    onChange={(e) => setBpjsNumber(e.target.value)}
+                    placeholder="Nomor Kartu / Peserta BPJS"
+                    className="mt-3 w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
                   />
-                </div>
+                )}
 
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Alamat</label>
-                  <input
-                    type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Alamat domisili saat ini"
-                    disabled={nikStatus === 'found'}
-                    className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB] disabled:bg-[#F3F8FB] disabled:text-[#5C6B7A]"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Nomor WhatsApp</label>
-                  <div className="relative">
-                    <Phone size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A9AAA]" />
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      value={whatsapp}
-                      onChange={(e) => setWhatsapp(e.target.value.replace(/[^\d+]/g, ''))}
-                      placeholder="08xxxxxxxxxx"
-                      className="w-full rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Keluhan</label>
-                  <div className="relative">
-                    <MessageSquare size={16} className="pointer-events-none absolute left-4 top-3.5 text-[#8A9AAA]" />
-                    <textarea
-                      value={complaint}
-                      onChange={(e) => setComplaint(e.target.value)}
-                      placeholder="Ceritakan keluhan yang dirasakan..."
-                      rows={3}
-                      className="w-full resize-none rounded-lg border border-[#E4EBF1] bg-white py-3 pl-11 pr-4 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-[#0B1F2E]">Cara Pembayaran</label>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    {[
-                      { key: 'bpjs' as const, label: 'BPJS Kesehatan', icon: <ShieldCheck size={18} /> },
-                      { key: 'asuransi' as const, label: 'Asuransi', icon: <Building2 size={18} /> },
-                      { key: 'umum' as const, label: 'Umum / Pribadi', icon: <Wallet size={18} /> },
-                    ].map((opt) => (
-                      <button
-                        type="button"
-                        key={opt.key}
-                        onClick={() => setPayment(opt.key)}
-                        className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm font-semibold transition-colors ${
-                          payment === opt.key ? 'border-[#1868DB] bg-[#EAF2FE] text-[#1868DB]' : 'border-[#E4EBF1] text-[#5C6B7A] hover:bg-[#F3F8FB]'
-                        }`}
-                      >
-                        {opt.icon}
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {payment === 'bpjs' && (
+                {payment === 'asuransi' && (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <input
                       type="text"
-                      value={bpjsNumber}
-                      onChange={(e) => setBpjsNumber(e.target.value)}
-                      placeholder="Nomor Kartu / Peserta BPJS"
-                      className="mt-3 w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
+                      value={insuranceName}
+                      onChange={(e) => setInsuranceName(e.target.value)}
+                      placeholder="Nama Perusahaan Asuransi"
+                      className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
                     />
-                  )}
+                    <input
+                      type="text"
+                      value={insuranceNumber}
+                      onChange={(e) => setInsuranceNumber(e.target.value)}
+                      placeholder="Nomor Polis / Kartu"
+                      className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
+                    />
+                  </div>
+                )}
 
-                  {payment === 'asuransi' && (
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <input
-                        type="text"
-                        value={insuranceName}
-                        onChange={(e) => setInsuranceName(e.target.value)}
-                        placeholder="Nama Perusahaan Asuransi"
-                        className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
-                      />
-                      <input
-                        type="text"
-                        value={insuranceNumber}
-                        onChange={(e) => setInsuranceNumber(e.target.value)}
-                        placeholder="Nomor Polis / Kartu"
-                        className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
-                      />
-                    </div>
-                  )}
-
-                  {payment === 'umum' && (
-                    <p className="mt-3 text-xs text-[#8A9AAA]">Pembayaran dilakukan langsung di kasir setelah pemeriksaan.</p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleSubmit}
-                  disabled={!canSubmit}
-                  className="w-full rounded-lg bg-[#1868DB] py-3 font-[Plus_Jakarta_Sans] font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Daftar Sekarang
-                </button>
+                {payment === 'umum' && (
+                  <p className="mt-3 text-xs text-[#8A9AAA]">Pembayaran dilakukan langsung di kasir setelah pemeriksaan.</p>
+                )}
               </div>
-            )}
+
+              {submitStatus === 'error' && (
+                <p className="flex items-center gap-2 text-sm font-medium text-[#C0392B]">
+                  <AlertCircle size={15} />
+                  {submitError}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={!canSubmit || submitStatus === 'submitting'}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1868DB] py-3 font-[Plus_Jakarta_Sans] font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {submitStatus === 'submitting' && <Loader2 size={16} className="animate-spin" />}
+                {submitStatus === 'submitting' ? 'Menyimpan...' : 'Daftar Sekarang'}
+              </button>
+            </div>
           </div>
         </section>
       )}

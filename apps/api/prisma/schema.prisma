@@ -45,11 +45,17 @@ enum ClinicStatus {
 }
 
 /// Identitas global — dipakai lintas klinik (pasien bisa booking ke klinik manapun)
+///
+/// email & passwordHash nullable: pasien boleh ada tanpa akun (guest booking /
+/// walk-in registrasi staf) — identitasnya cukup phone, akun (email+password)
+/// baru diisi kalau pasien "klaim akun" lewat /auth/register. Staff WAJIB
+/// keduanya — ditegakkan lewat CHECK constraint di migration (tidak bisa
+/// dinyatakan langsung di Prisma schema, lihat migration.sql).
 model User {
   id           String   @id @default(uuid())
-  email        String   @unique
+  email        String?  @unique
   phone        String?  @unique
-  passwordHash String
+  passwordHash String?
   userType     UserType
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -78,6 +84,7 @@ model StaffProfile {
   userId   String    @unique
   tenantId String
   role     StaffRole
+  fullName String?
 
   user   User   @relation(fields: [userId], references: [id])
   clinic Clinic @relation(fields: [tenantId], references: [id])

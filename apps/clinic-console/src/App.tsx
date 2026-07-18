@@ -13,6 +13,7 @@ import CheckInPage from './pages/CheckInPage';
 import KasirPage from './pages/KasirPage';
 import MasterTarifPage from './pages/MasterTarifPage';
 import LanggananPage from './pages/LanggananPage';
+import ProfilKlinikPage from './pages/ProfilKlinikPage';
 
 export default function App() {
   return (
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="/kasir" element={<KasirPage />} />
             <Route path="/master-tarif" element={<MasterTarifPage />} />
             <Route path="/langganan" element={<LanggananPage />} />
+            <Route path="/profil-klinik" element={<ProfilKlinikPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

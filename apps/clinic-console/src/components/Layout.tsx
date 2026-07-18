@@ -80,7 +80,10 @@ const sidebarGroups: SidebarGroup[] = [
   {
     label: 'Info',
     icon: Info,
-    items: [{ label: 'Langganan', href: '/langganan' }],
+    items: [
+      { label: 'Profil Klinik', href: '/profil-klinik' },
+      { label: 'Langganan', href: '/langganan' },
+    ],
   },
 ];
 

@@ -9,7 +9,7 @@ const prisma = new PrismaClient();
 const PASSWORD_SALT_ROUNDS = 10;
 const SEED_PASSWORD = 'password123';
 
-async function upsertStaff(email: string, fullNameNote: string, role: StaffRole, tenantId: string) {
+async function upsertStaff(email: string, fullName: string, role: StaffRole, tenantId: string) {
   const passwordHash = await bcrypt.hash(SEED_PASSWORD, PASSWORD_SALT_ROUNDS);
   await prisma.user.upsert({
     where: { email },
@@ -18,10 +18,10 @@ async function upsertStaff(email: string, fullNameNote: string, role: StaffRole,
       email,
       passwordHash,
       userType: 'STAFF',
-      staffProfile: { create: { tenantId, role } },
+      staffProfile: { create: { tenantId, role, fullName } },
     },
   });
-  console.log(`  - ${email} / ${SEED_PASSWORD} (${role}) — ${fullNameNote}`);
+  console.log(`  - ${email} / ${SEED_PASSWORD} (${role}) — ${fullName}`);
 }
 
 async function main() {

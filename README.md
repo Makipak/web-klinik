@@ -17,27 +17,26 @@ clinic-saas/
 └── turbo.json
 ```
 
-Status: skeleton + Prisma schema (semua model dari technical design doc sudah ada di `apps/api/prisma/schema.prisma`). UI untuk aktor **Umum** & **Pasien** sudah ada (routing + mock data, belum wired ke API asli) — lihat bagian "Screen yang sudah dibuat" di bawah. UI untuk staff klinik (`clinic-console`) masih skeleton kosong.
+Status: bukan lagi skeleton — `apps/api` punya Prisma schema lengkap (~30 tabel) + auth module + 2 feature module nyata (`patients`, `clinics`). Beberapa alur pasien & registrasi klinik sudah wired end-to-end ke database sungguhan (bukan mock lagi); sisanya (booking/visit, rekam medis, transaksi, farmasi, billing, dashboard) masih UI dengan data dummy. Detail lengkap & paling up to date ada di `CLAUDE.md` bagian "Status saat ini" — ringkasan di bawah ini disinkronkan dari situ, kalau ada perbedaan anggap `CLAUDE.md` yang benar.
 
-## Screen yang sudah dibuat (Umum & Pasien)
-
-Sesuai RBAC di tech design doc §5 — dua aktor ini yang sudah punya halaman:
+## Screen yang sudah dibuat
 
 **`apps/public-site`** (aktor "Umum", belum login):
-- `/` — landing, search poli-first
-- `/search?q=` — hasil pencarian, daftar klinik tersedia
-- `/clinics/[slug]` — detail klinik: info, layanan & harga, daftar dokter
-- `/login`, `/register`
+- `/`, `/search`, `/clinics/[slug]`, `/tentang` — landing, search poli-first, detail klinik
+- `/register` — daftar akun pasien, manggil `POST /auth/register` beneran
+- `/pasien` — alur 3-step cari dokter → jadwal → data diri. Data diri cukup nama+tanggal lahir+HP (**tidak ada field NIK** — NIK diminta staf saat check-in fisik, bukan online), submit manggil `POST /patients/guest` beneran. Booking/kunjungan-nya sendiri belum tersimpan (modul Visit belum ada), baru identitas pasiennya yang nyata
+- `/partner`, `/partner/register` — marketing paket + form Daftar Klinik 3-step (data faskes → pilih paket → konfirmasi), sekarang termasuk field password. Submit manggil `POST /clinics/register` beneran (bikin Clinic + akun CLINIC_ADMIN), layar sukses kasih link login ke `clinic-console`
+- Tidak ada halaman `/login` di sini — tombol "Masuk" arahkan ke `patient-portal`
 
-**`apps/patient-portal`** (aktor "Pasien", route di-guard `RequireAuth` — redirect ke `/login` kalau belum "login"):
-- `/login`
-- `/dashboard` — ringkasan booking mendatang
-- `/booking` — alur 3 step: pilih poli → klinik → dokter & jadwal
-- `/riwayat` — riwayat kunjungan (ringkasan terbatas, bukan detail RME — lihat Open Question §8)
-- `/invoice` — daftar invoice & status pembayaran
-- `/profil` — data profil pasien
+**`apps/patient-portal`** (aktor "Pasien", route di-guard `RequireAuth`):
+- `/login` — manggil `POST /auth/login` beneran, token disimpan di memory React (bukan localStorage, sengaja)
+- `/dashboard`, `/booking`, `/riwayat`, `/invoice`, `/profil` — UI sudah jadi, **datanya masih dummy**, belum wired ke API
 
-**Catatan penting:** semua halaman ini masih pakai **data dummy (mock array)** di dalam komponen, dan auth di `patient-portal` cuma `AuthContext` in-memory (state React biasa, `login()` belum panggil API apa pun — asal isi email/password langsung dianggap berhasil). Belum ada validasi, belum ada JWT beneran. Lihat komentar `TODO` di tiap file page untuk endpoint API yang perlu dibuat nanti (butuh Auth module + feature modules di `apps/api` dulu).
+**`apps/clinic-console`** (aktor staf klinik, route di-guard `RequireAuth` terpisah dari `patient-portal`):
+- `/login` — manggil `POST /auth/login` beneran
+- **`/registrasi-walkin`** — wired ke `POST /patients/guest`
+- **`/profil-klinik`** — wired ke `GET`/`PATCH /clinics/me`; lihat/edit data klinik, edit cuma untuk role `CLINIC_ADMIN` (ditegakkan di server, bukan cuma disembunyikan di UI)
+- `/dashboard`, `/jadwal-antrean`, `/checkin`, `/rekam-medis`, `/konsultasi`, `/master-tarif`, `/farmasi`, `/kasir`, `/langganan` — UI sudah jadi, **datanya masih dummy**, belum wired ke API
 
 ## Setup pertama kali
 
@@ -67,11 +66,28 @@ docker compose up -d
 # 4. Generate Prisma client & jalankan migration pertama
 pnpm db:generate
 pnpm db:migrate
-# akan diminta nama migration, misal: init
+# akan diminta nama migration cuma kalau ada perubahan schema.prisma yang
+# belum ada migration-nya — untuk clone baru, migration yang sudah ada di
+# repo langsung diterapkan tanpa prompt
 
-# 5. Jalankan semua app (parallel, via Turborepo)
+# 5. (Opsional tapi disarankan) Seed data contoh — 1 klinik + akun staf & pasien
+pnpm db:seed
+
+# 6. Jalankan semua app (parallel, via Turborepo)
 pnpm dev
 ```
+
+Setelah `pnpm db:seed`, akun berikut bisa dipakai login langsung tanpa perlu daftar manual (password semuanya `password123`):
+
+| Email | Role | App |
+|---|---|---|
+| `admin@kliniksehatjaya.test` | CLINIC_ADMIN | `clinic-console` |
+| `dokter@kliniksehatjaya.test` | DOCTOR | `clinic-console` |
+| `perawat@kliniksehatjaya.test` | NURSE | `clinic-console` |
+| `admin.klinik@kliniksehatjaya.test` | ADMIN | `clinic-console` |
+| `pasien@contoh.test` | — | `patient-portal` |
+
+Seed idempotent (aman dijalankan ulang kapan saja, tidak bikin duplikat).
 
 Setelah `pnpm dev` jalan:
 - API (NestJS): http://localhost:3001/health
@@ -84,7 +100,10 @@ Setelah `pnpm dev` jalan:
 ```bash
 pnpm db:studio     # buka Prisma Studio, cek data visual
 pnpm db:migrate    # bikin & apply migration baru setelah ubah schema.prisma
+pnpm db:seed       # isi ulang data contoh (klinik + akun staf/pasien, idempotent)
 ```
+
+> **Catatan buat yang jalanin migration lewat script/CI/agent (bukan terminal interaktif biasa):** `prisma migrate dev` (dipanggil `pnpm db:migrate`) butuh TTY interaktif, akan gagal dengan `environment is non-interactive` kalau tidak ada. Workaround: `prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script` untuk hasilkan SQL-nya, taruh manual di folder migration baru, lalu `prisma migrate deploy` (aman non-interactive) untuk apply. Di terminal biasa sehari-hari, `pnpm db:migrate` normal tidak kena masalah ini.
 
 ## Menambahkan RLS policy (multi-tenant)
 
@@ -98,18 +117,18 @@ CREATE POLICY tenant_isolation ON "Visit"
 
 Ulangi untuk setiap tabel tenant-scoped. Lalu di kode NestJS, pastikan tiap request men-set `app.tenant_id` di awal transaction (lewat middleware/interceptor) sebelum query jalan.
 
-## Belum dikerjakan (lihat juga technical design doc §9)
+## Belum dikerjakan (lihat juga technical design doc §9, dan `CLAUDE.md` untuk detail & alasan tiap item)
 
-- [ ] Auth module (JWT + refresh token) di `apps/api`
+- [ ] SSO / shared session lintas 3 app — termasuk auto-login setelah `/partner/register` sukses (sekarang arahkan manual ke halaman login `clinic-console`)
+- [ ] Wire sisa halaman ke API asli: semua halaman `patient-portal`, dan 9 dari 11 halaman `clinic-console` (semua kecuali Registrasi Walk-In & Profil Klinik)
+- [ ] `ClinicSubscription` sungguhan — belum ada seed `SubscriptionPlan`, step "Pilih Paket" di `/partner/register` masih kosmetik
+- [ ] BPJS/asuransi & poli/dokter awal saat registrasi klinik — belum dikumpulkan form, belum dimodelkan di schema
+- [ ] Modul Blog Klinik — desain ada di prototype, backend belum, perlu keputusan platform-level vs per-klinik dulu
 - [ ] RLS policy SQL (baru kerangka schema, policy belum ditulis)
-- [ ] Feature modules: Patients, Visits, Transactions, Pharmacy, Billing, Dashboard, Subscription
-- [ ] UI booking flow di public-site & patient-portal
-- [ ] UI dashboard staff (RME, kasir, farmasi) di clinic-console
+- [ ] Feature modules: Visits, Transactions, Pharmacy, Billing, Dashboard, Subscription (Patients & Clinics sudah mulai)
+- [ ] Verifikasi kepemilikan nomor HP (OTP WhatsApp) untuk booking tanpa akun & klaim akun — provider belum dipilih
+- [ ] Endpoint staf untuk mengisi/verifikasi NIK saat check-in
 - [ ] CI/CD pipeline
 - [ ] Scheduling dokter (slot, konflik jadwal, cuti)
 - [ ] WebSocket gateway antrean real-time
 - [ ] Integrasi payment gateway (Midtrans/Xendit) & BPJS VClaim/SatuSehat
-
-## Catatan verifikasi
-
-Scaffold ini ditulis manual (belum sempat dijalankan `pnpm install` / `pnpm dev` di environment pembuatan karena sandbox eksekusi sedang tidak tersedia). Ada kemungkinan kecil versi dependency di `package.json` perlu disesuaikan (misal minor version bump) saat `pnpm install` pertama kali dijalankan — kalau ada error version mismatch, jalankan `pnpm install` lagi setelah pnpm menyesuaikan lockfile.

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { ClinicsModule } from './clinics/clinics.module';
+import { PatientsModule } from './patients/patients.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -9,8 +11,10 @@ import { PrismaModule } from './prisma/prisma.module';
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ['../../.env', '.env'] }),
     PrismaModule,
     AuthModule,
+    PatientsModule,
+    ClinicsModule,
     // TODO: tambah feature modules di sini seiring pengembangan, misal:
-    // PatientsModule, VisitsModule, TransactionsModule,
+    // VisitsModule, TransactionsModule,
     // PharmacyModule, BillingModule, DashboardModule, SubscriptionModule
   ],
   controllers: [AppController],

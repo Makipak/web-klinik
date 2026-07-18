@@ -6,7 +6,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 
 export interface JwtPayload {
   sub: string;
-  email: string;
+  email: string | null;
   userType: UserType;
   tenantId?: string;
   role?: StaffRole;
@@ -15,7 +15,7 @@ export interface JwtPayload {
 
 export interface AuthenticatedUser {
   userId: string;
-  email: string;
+  email: string | null;
   userType: UserType;
   tenantId?: string;
   role?: StaffRole;

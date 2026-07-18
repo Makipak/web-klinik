@@ -49,11 +49,14 @@
 
 ```prisma
 // Identitas global — dipakai lintas klinik
+// email & passwordHash nullable: pasien boleh ada tanpa akun (guest booking /
+// walk-in) — lihat catatan "2 tingkat identitas pasien" di bawah. Staff WAJIB
+// keduanya, ditegakkan lewat CHECK constraint di migration (bukan di Prisma schema).
 model User {
   id           String   @id @default(uuid())
-  email        String   @unique
+  email        String?  @unique
   phone        String?  @unique
-  passwordHash String
+  passwordHash String?
   userType     UserType // PATIENT, STAFF
   createdAt    DateTime @default(now())
 }
@@ -63,7 +66,7 @@ model PatientProfile {
   userId      String   @unique
   fullName    String
   dateOfBirth DateTime
-  nik         String?  @unique
+  nik         String?  @unique // diisi STAF saat check-in (verifikasi KTP fisik), bukan dari input pasien sendiri
 
   user        User     @relation(fields: [userId], references: [id])
   clinicRecords PatientClinicRecord[]
@@ -114,6 +117,12 @@ model PatientClinicRecord {
   @@unique([tenantId, medicalRecordNumber])
 }
 ```
+
+> **2 tingkat identitas pasien (guest vs akun):** Pasien tidak wajib punya akun untuk berobat. Identitas minimal saat booking/walk-in cukup `fullName` + `dateOfBirth` + `phone` (lewat `POST /patients/guest`, publik, tanpa password) — ini sudah cukup untuk EMR & `Visit` jalan normal, sama seperti pasien walk-in yang didaftarkan staf. Akun (`email` + `passwordHash`) adalah **upgrade opsional** yang menyusul lewat `POST /auth/register`: kalau nomor HP itu sudah pernah jadi guest, register menjadi **klaim akun** (isi email+password ke `User` yang sama), bukan bikin `User` baru — data `PatientProfile` yang sudah ada tidak ditimpa. Akun cuma diperlukan untuk *membaca* data lama sendiri (`/riwayat`, `/invoice`, `/profil` di `patient-portal`), bukan untuk dilayani di klinik.
+>
+> **Kebijakan NIK:** NIK **tidak** diminta di form booking publik — nilai yang diketik sendiri oleh pasien tidak bisa diverifikasi (belum ada integrasi Dukcapil), jadi memaksanya cuma menambah friction tanpa jaminan validitas. NIK baru diisi oleh staf administrasi saat pasien check-in fisik di klinik, sambil mencocokkan KTP asli — konsisten dengan pola verifikasi BPJS/asuransi yang juga manual saat check-in (lihat §4.2).
+>
+> **Kenapa bukan tabel `GuestBooking` terpisah:** guest dan akun sama-sama `User`+`PatientProfile`, cuma beda apakah `email`/`passwordHash` terisi. Kalau guest dipisah jadi tabel sendiri, "klaim akun" jadi butuh migrasi/rekonsiliasi data antar tabel — sumber duplikat rekam medis. Satu model, dua tingkat kelengkapan kredensial, jauh lebih aman terhadap identitas ganda.
 
 ### 3.2 Struktur Klinik — Poli & Layanan
 
@@ -539,6 +548,8 @@ Pilih dokter & jadwal (dalam poli tersebut)
         ↓
 Booking dibuat (tenant-scoped)
 ```
+
+**Tidak wajib akun untuk booking:** langkah "data diri" di alur ini cukup diisi nama + tanggal lahir + no HP (`POST /patients/guest`, lihat §3.1), tanpa email/password. Setelah kunjungan selesai, pasien baru ditawari bikin akun (klaim lewat `POST /auth/register` pakai nomor HP yang sama) kalau mau bisa login melihat riwayat/invoice di `patient-portal` — akun bukan syarat untuk dilayani.
 
 ### 4.2 Alur kunjungan — booking hingga farmasi
 
