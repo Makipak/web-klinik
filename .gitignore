@@ -51,3 +51,6 @@ desktop.ini
 
 # --- Docker local volumes (kalau ada bind mount lokal) ---
 docker/data/
+
+# --- Docker Compose override lokal (mis. remap port kalau bentrok service native) ---
+docker-compose.override.yml

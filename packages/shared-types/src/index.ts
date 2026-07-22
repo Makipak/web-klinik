@@ -7,12 +7,12 @@ export enum UserType {
   STAFF = 'STAFF',
 }
 
-export enum StaffRole {
-  DOCTOR = 'DOCTOR',
-  NURSE = 'NURSE',
-  ADMIN = 'ADMIN',
-  CLINIC_ADMIN = 'CLINIC_ADMIN',
-}
+// StaffRole (dulu enum tetap DOCTOR/NURSE/ADMIN/CLINIC_ADMIN) sudah tidak ada lagi di
+// apps/api/prisma/schema.prisma sejak RBAC dinamis (Role/Permission, lihat technical
+// design doc §3.10) — role staff sekarang data (`Role.name`), bukan enum. Role default
+// hasil migrasi masih memakai token yang sama ("DOCTOR", "NURSE", "ADMIN", "CLINIC_ADMIN")
+// tapi nilainya bisa berbeda per klinik kalau ada custom role, jadi tidak lagi cocok
+// direpresentasikan sebagai union/enum tetap di sini.
 
 export enum ClinicStatus {
   ACTIVE = 'ACTIVE',

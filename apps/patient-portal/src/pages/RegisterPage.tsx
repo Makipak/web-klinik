@@ -1,8 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Mail, Phone, Calendar, Lock, UserPlus } from 'lucide-react';
+import { User, Mail, Phone, Calendar, Lock, UserPlus, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
+
+// Situs utama (marketing/direktori publik) — app terpisah, port 3000. Belum ada SSO lintas
+// app (lihat CLAUDE.md), jadi ini cuma navigasi biasa, bukan pertukaran sesi.
+const PUBLIC_SITE_URL = import.meta.env.VITE_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -73,7 +77,15 @@ export default function RegisterPage() {
 
   return (
     <main style={mainStyle}>
-      <div style={cardStyle}>
+      <div style={{ width: '100%', maxWidth: 400 }}>
+        <a
+          href={PUBLIC_SITE_URL}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem', color: MUTED, textDecoration: 'none', marginBottom: '1rem' }}
+        >
+          <ArrowLeft size={15} />
+          Kembali ke Beranda SIM Klinik
+        </a>
+        <div style={cardStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center', marginBottom: '1.75rem' }}>
           <img src="/images/Logo.png" alt="SIM Klinik" style={{ height: 36, width: 'auto', objectFit: 'contain' }} />
           <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: '1.125rem', color: INK }}>SIM Klinik</span>
@@ -153,6 +165,7 @@ export default function RegisterPage() {
             Masuk di sini
           </Link>
         </p>
+        </div>
       </div>
     </main>
   );

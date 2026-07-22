@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, StaffRole } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterClinicDto } from './dto/register-clinic.dto';
@@ -31,34 +31,48 @@ export class ClinicsService {
     const slug = slugify(dto.clinicName);
 
     try {
-      const clinic = await this.prisma.clinic.create({
-        data: {
-          name: dto.clinicName,
-          address: dto.clinicAddress,
-          slug,
-          staff: {
-            create: {
-              role: StaffRole.CLINIC_ADMIN,
-              fullName: dto.picName,
-              user: {
-                create: {
-                  email: dto.picEmail,
-                  phone: dto.picPhone,
-                  passwordHash,
-                  userType: 'STAFF',
-                },
+      const result = await this.prisma.$transaction(async (tx) => {
+        const clinic = await tx.clinic.create({
+          data: { name: dto.clinicName, address: dto.clinicAddress, slug },
+        });
+
+        // Role "CLINIC_ADMIN" default untuk klinik baru — nama disamakan dengan Role hasil
+        // migrasi StaffRole enum lama (lihat prisma/seed.ts) supaya konsisten lintas tenant.
+        // Di-link ke SEMUA Permission yang sudah ke-seed (kalau database ini benar-benar baru
+        // dan belum pernah di-`pnpm db:seed`, katalog Permission-nya kosong — Role tetap dibuat
+        // tanpa RolePermission apa pun; `isSuperAdminTenant` di bawah tetap menjamin admin klinik
+        // ini punya akses penuh ke tenant-nya sendiri terlepas dari itu).
+        const allPermissions = await tx.permission.findMany();
+        const role = await tx.role.create({
+          data: {
+            tenantId: clinic.id,
+            name: 'CLINIC_ADMIN',
+            description: 'Admin klinik — dibuat otomatis saat registrasi',
+            rolePermissions: { create: allPermissions.map((p) => ({ permissionId: p.id })) },
+          },
+        });
+
+        const user = await tx.user.create({
+          data: {
+            email: dto.picEmail,
+            phone: dto.picPhone,
+            passwordHash,
+            userType: 'STAFF',
+            staffProfile: {
+              create: {
+                tenantId: clinic.id,
+                roleId: role.id,
+                isSuperAdminTenant: true,
+                fullName: dto.picName,
               },
             },
           },
-        },
-        include: { staff: { include: { user: true } } },
+        });
+
+        return { clinicId: clinic.id, clinicSlug: clinic.slug, staffUserId: user.id };
       });
 
-      return {
-        clinicId: clinic.id,
-        clinicSlug: clinic.slug,
-        staffUserId: clinic.staff[0].user.id,
-      };
+      return result;
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const target = (err.meta?.target as string[] | undefined)?.join(', ') ?? 'data yang diisi';
@@ -74,7 +88,7 @@ export class ClinicsService {
 
     const staffProfile = await this.prisma.staffProfile.findUnique({
       where: { userId },
-      include: { user: { select: { email: true } } },
+      include: { user: { select: { email: true } }, role: true },
     });
 
     return {
@@ -87,7 +101,7 @@ export class ClinicsService {
       myProfile: {
         fullName: staffProfile?.fullName ?? null,
         email: staffProfile?.user.email ?? null,
-        role: staffProfile?.role ?? null,
+        role: staffProfile?.role.name ?? null,
       },
     };
   }

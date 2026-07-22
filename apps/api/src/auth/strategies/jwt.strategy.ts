@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
-import { StaffRole, UserType } from '@prisma/client';
+import { UserType } from '@prisma/client';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 
 export interface JwtPayload {
@@ -9,7 +9,16 @@ export interface JwtPayload {
   email: string | null;
   userType: UserType;
   tenantId?: string;
-  role?: StaffRole;
+  /// PatientProfile.id — cuma ada untuk userType PATIENT. Dipakai endpoint self-service
+  /// pasien (mis. POST /visits, GET /visits/me) supaya tidak perlu query User->PatientProfile
+  /// ulang tiap request.
+  patientProfileId?: string;
+  /// Daftar nama Permission staff ini (di-resolve saat login dari Role → RolePermission →
+  /// Permission, lihat auth.service.ts). Cuma ada untuk userType STAFF.
+  permissions?: string[];
+  /// Akses mutlak ke semua menu DI TENANT INI SAJA (lihat technical design doc §3.10) —
+  /// bypass permissions di atas, bukan Platform Super-Admin lintas tenant.
+  isSuperAdminTenant?: boolean;
   type: 'access' | 'refresh';
 }
 
@@ -18,7 +27,9 @@ export interface AuthenticatedUser {
   email: string | null;
   userType: UserType;
   tenantId?: string;
-  role?: StaffRole;
+  patientProfileId?: string;
+  permissions?: string[];
+  isSuperAdminTenant?: boolean;
 }
 
 @Injectable()
@@ -40,7 +51,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       email: payload.email,
       userType: payload.userType,
       tenantId: payload.tenantId,
-      role: payload.role,
+      patientProfileId: payload.patientProfileId,
+      permissions: payload.permissions,
+      isSuperAdminTenant: payload.isSuperAdminTenant,
     };
   }
 }

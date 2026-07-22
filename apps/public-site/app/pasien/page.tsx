@@ -266,7 +266,8 @@ export default function PasienPage() {
         q === '' ||
         doc.name.toLowerCase().includes(q) ||
         doc.specialization.toLowerCase().includes(q) ||
-        doc.poli.toLowerCase().includes(q);
+        doc.poli.toLowerCase().includes(q) ||
+        (doc.klinikName?.toLowerCase().includes(q) ?? false);
       const matchesDay = dayFilter === null || doc.schedules.some((s) => s.day === dayFilter);
       return matchesQuery && matchesDay;
     });
@@ -494,7 +495,7 @@ export default function PasienPage() {
           <h1 className="font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E] md:text-3xl">{stepTitles[step]}</h1>
           {step === 'browse' && (
             <p className="mt-2 max-w-xl text-sm text-[#5C6B7A]">
-              Cari dokter berdasarkan nama, spesialisasi, atau poli. Layanan dari klinik pelanggan SIM
+              Cari dokter berdasarkan nama, spesialisasi, poli, atau nama klinik. Layanan dari klinik pelanggan SIM
               Klinik selalu ditampilkan terlebih dahulu.
             </p>
           )}
@@ -511,7 +512,7 @@ export default function PasienPage() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari nama dokter, spesialisasi, atau poli..."
+                placeholder="Cari nama dokter, spesialisasi, poli, atau klinik..."
                 className="w-full rounded-full border border-[#E4EBF1] bg-white py-3 pl-11 pr-11 text-sm text-[#33424F] shadow-sm outline-none focus:border-[#1868DB]"
               />
               {query && (

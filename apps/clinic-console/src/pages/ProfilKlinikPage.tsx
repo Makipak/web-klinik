@@ -10,8 +10,8 @@ const ACCENT_SOFT = '#EAF1EE';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
-// `myProfile.role` datang langsung dari StaffRole enum Prisma (bukan role yang
-// sudah dipetakan AuthContext), jadi label-nya dipetakan terpisah dari sini.
+// `myProfile.role` datang langsung dari nama Role staff ini di RBAC (Role.name — bukan
+// role yang sudah dipetakan AuthContext), jadi label-nya dipetakan terpisah dari sini.
 const ROLE_LABEL: Record<string, string> = {
   CLINIC_ADMIN: 'Admin Klinik',
   ADMIN: 'Administrasi',

@@ -346,7 +346,13 @@ function FormDaftarKlinik() {
       <section className="bg-gradient-to-b from-[#F3F8FB] to-white px-6 pt-14 pb-8">
         <div className="mx-auto max-w-3xl text-center">
           <p className="mb-2 text-sm font-bold uppercase tracking-wide text-[#0E9C93]">Form Pendaftaran</p>
-          <h1 className="mb-8 font-[Plus_Jakarta_Sans] text-3xl font-extrabold text-[#0B1F2E] md:text-4xl">Daftar Klinik</h1>
+          <h1 className="mb-2 font-[Plus_Jakarta_Sans] text-3xl font-extrabold text-[#0B1F2E] md:text-4xl">Daftar Klinik</h1>
+          <p className="mb-8 text-sm text-[#8A9AAA]">
+            Klinik Anda sudah terdaftar?{' '}
+            <a href={`${CLINIC_CONSOLE_URL}/login`} className="font-semibold text-[#1868DB] underline underline-offset-2">
+              Masuk ke Console Klinik
+            </a>
+          </p>
           <Stepper current={step} />
         </div>
       </section>

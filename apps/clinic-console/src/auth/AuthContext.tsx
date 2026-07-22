@@ -6,7 +6,8 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 // pola sama seperti apps/patient-portal/src/auth/AuthContext.tsx. Konsekuensinya: refresh
 // halaman browser akan logout, belum ada silent-refresh via refresh token.
 
-// StaffRole dari Prisma enum (apps/api/prisma/schema.prisma): DOCTOR | NURSE | ADMIN | CLINIC_ADMIN
+// Token role default hasil migrasi RBAC (Role.name di apps/api/prisma/schema.prisma,
+// bukan enum tetap lagi — lihat technical design doc §3.10): DOCTOR | NURSE | ADMIN | CLINIC_ADMIN
 type AppRole = 'admin' | 'dokter' | 'perawat' | 'clinic-admin';
 
 const STAFF_ROLE_TO_APP_ROLE: Record<string, AppRole> = {
@@ -20,7 +21,7 @@ interface LoginResponse {
   accessToken: string;
   user: {
     email: string;
-    staffProfile: { id: string; tenantId: string; role: string } | null;
+    staffProfile: { id: string; tenantId: string; role: string; permissions: string[]; isSuperAdminTenant: boolean } | null;
   };
 }
 
@@ -32,6 +33,10 @@ interface AuthState {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  /// true kalau staff ini punya permission tersebut, ATAU isSuperAdminTenant (bypass semua
+  /// permission check DI TENANT-nya sendiri — lihat PermissionsGuard di backend, apps/api/src/auth/guards/permissions.guard.ts).
+  /// Ini gating di level UI (sembunyikan menu/tombol) — otorisasi sesungguhnya tetap ditegakkan server.
+  hasPermission: (permission: string) => boolean;
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -41,6 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<AppRole | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [isSuperAdminTenant, setIsSuperAdminTenant] = useState(false);
   const [loading] = useState(false);
 
   async function login(email: string, password: string) {
@@ -63,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(token);
     setRole(STAFF_ROLE_TO_APP_ROLE[user.staffProfile.role] ?? null);
     setUsername(user.email.split('@')[0]);
+    setPermissions(user.staffProfile.permissions);
+    setIsSuperAdminTenant(user.staffProfile.isSuperAdminTenant);
     setIsAuthenticated(true);
   }
 
@@ -71,10 +80,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRole(null);
     setUsername(null);
     setAccessToken(null);
+    setPermissions([]);
+    setIsSuperAdminTenant(false);
+  }
+
+  function hasPermission(permission: string) {
+    return isSuperAdminTenant || permissions.includes(permission);
   }
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, role, username, accessToken, loading, login, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, role, username, accessToken, loading, login, logout, hasPermission }}>
       {children}
     </AuthContext.Provider>
   );

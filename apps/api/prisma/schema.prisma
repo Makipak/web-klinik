@@ -31,13 +31,6 @@ enum UserType {
   STAFF
 }
 
-enum StaffRole {
-  DOCTOR
-  NURSE
-  ADMIN
-  CLINIC_ADMIN
-}
-
 enum ClinicStatus {
   ACTIVE
   INACTIVE
@@ -62,6 +55,7 @@ model User {
 
   patientProfile PatientProfile?
   staffProfile   StaffProfile?
+  auditLogs      AuditLog[]
 }
 
 model PatientProfile {
@@ -72,22 +66,26 @@ model PatientProfile {
   nik         String?  @unique
   gender      String? // untuk demografi dashboard (BRD 4.6)
 
-  user          User                   @relation(fields: [userId], references: [id])
-  clinicRecords PatientClinicRecord[]
-  visits        Visit[]
+  user           User                  @relation(fields: [userId], references: [id])
+  clinicRecords  PatientClinicRecord[]
+  visits         Visit[]
   medicalRecords MedicalRecord[]
 }
 
 /// Staff TETAP tenant-scoped — dokter/perawat/admin kerja di 1 klinik
+/// `role` (StaffRole enum) diganti `roleId` — lihat 3.10 (RBAC Dinamis Role & Permission).
 model StaffProfile {
-  id       String    @id @default(uuid())
-  userId   String    @unique
-  tenantId String
-  role     StaffRole
-  fullName String?
+  id                 String  @id @default(uuid())
+  userId             String  @unique
+  tenantId           String
+  roleId             String
+  fullName           String?
+  isSuperAdminTenant Boolean @default(false) // akses mutlak ke semua menu DI TENANT INI SAJA — bukan Platform Super-Admin, lihat 3.10
 
-  user   User   @relation(fields: [userId], references: [id])
-  clinic Clinic @relation(fields: [tenantId], references: [id])
+  user          User           @relation(fields: [userId], references: [id])
+  clinic        Clinic         @relation(fields: [tenantId], references: [id])
+  role          Role           @relation(fields: [roleId], references: [id])
+  doctorProfile DoctorProfile?
 
   @@index([tenantId])
 }
@@ -102,10 +100,15 @@ model Clinic {
   status    ClinicStatus @default(ACTIVE)
   createdAt DateTime     @default(now())
 
-  staff         StaffProfile[]
-  polis         Poli[]
-  services      ClinicService[]
-  subscription  ClinicSubscription?
+  staff           StaffProfile[]
+  polis           Poli[]
+  services        ClinicService[]
+  subscription    ClinicSubscription?
+  specializations Specialization[]
+  doctorProfiles  DoctorProfile[]
+  doctorSchedules DoctorSchedule[]
+  roles           Role[]
+  auditLogs       AuditLog[]
 }
 
 /// No. RM per klinik, terhubung ke identitas global pasien
@@ -156,8 +159,10 @@ model Poli {
   name        String // "Poli Umum", "Poli Gigi", "Poli Anak"
   description String?
 
-  clinic  Clinic       @relation(fields: [tenantId], references: [id])
-  doctors DoctorPoli[]
+  clinic              Clinic               @relation(fields: [tenantId], references: [id])
+  doctors             DoctorPoli[]
+  specializationPolis SpecializationPoli[]
+  doctorSchedules     DoctorSchedule[]
 
   @@unique([tenantId, name])
 }
@@ -183,14 +188,14 @@ enum PaymentType {
 }
 
 model Visit {
-  id               String   @id @default(uuid())
+  id               String      @id @default(uuid())
   tenantId         String
   patientProfileId String
   doctorId         String
   paymentType      PaymentType
   visitDate        DateTime
-  status           String   @default("scheduled") // scheduled, ongoing, completed, cancelled
-  createdAt        DateTime @default(now())
+  status           String      @default("scheduled") // scheduled, ongoing, completed, cancelled
+  createdAt        DateTime    @default(now())
 
   patientProfile PatientProfile     @relation(fields: [patientProfileId], references: [id])
   medicalRecord  MedicalRecord?
@@ -221,9 +226,9 @@ model FieldDefinition {
 }
 
 model MedicalRecord {
-  id               String   @id @default(uuid())
+  id               String @id @default(uuid())
   tenantId         String
-  visitId          String   @unique
+  visitId          String @unique
   patientProfileId String
   doctorId         String
 
@@ -299,7 +304,7 @@ model VisitTransaction {
   description String // snapshot nama saat itu
   price       Decimal // snapshot harga saat itu — DI-FREEZE
   performedBy String // doctorId / staffId
-  createdAt   DateTime @default(now())
+  createdAt   DateTime        @default(now())
 
   visit Visit @relation(fields: [visitId], references: [id])
 
@@ -466,9 +471,9 @@ model SubscriptionPlan {
   name        String @unique // "mandiri", "siap", "tumbuh_jaringan", "tumbuh_ranap"
   displayName String
 
-  features PlanFeature[]
-  limits   PlanLimit[]
-  pricing  PlanPricing[]
+  features            PlanFeature[]
+  limits              PlanLimit[]
+  pricing             PlanPricing[]
   clinicSubscriptions ClinicSubscription[]
 }
 
@@ -516,4 +521,167 @@ model ClinicSubscription {
 
   clinic Clinic           @relation(fields: [tenantId], references: [id])
   plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+}
+
+// ============================================================
+// 8. Dokter, Spesialisasi & Jadwal Praktik (technical design doc §3.9)
+// ============================================================
+
+// TENANT-SCOPED (dikonfirmasi user, 18 Juli 2026 — beda dari ServiceCategory yang global)
+model Specialization {
+  id       String @id @default(uuid())
+  tenantId String
+  code     String // "SP-001"
+  name     String // "Spesialis Penyakit Dalam"
+
+  clinic       Clinic               @relation(fields: [tenantId], references: [id])
+  doctors      DoctorProfile[]
+  poliMappings SpecializationPoli[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+// Tabel penghubung many-to-many — 1 spesialisasi bisa praktik di beberapa poli/unit,
+// 1 poli bisa menerima beberapa spesialisasi (rel_spesialis_unit di dokumen asli;
+// "unit_pelayanan" di dokumen = Poli yang sudah ada di 3.2, tidak dibuat model baru)
+model SpecializationPoli {
+  id               String  @id @default(uuid())
+  specializationId String
+  poliId           String
+  isActive         Boolean @default(true)
+
+  specialization Specialization @relation(fields: [specializationId], references: [id])
+  poli           Poli           @relation(fields: [poliId], references: [id])
+
+  @@unique([specializationId, poliId])
+}
+
+// Master Dokter — terpisah dari User/StaffProfile (sama pola dengan PatientProfile
+// terpisah dari User, lihat 3.1): dokter bisa didaftarkan sebagai roster/master data
+// duluan (NIK, SIP) sebelum tentu punya akun login sendiri.
+model DoctorProfile {
+  id               String  @id @default(uuid())
+  tenantId         String
+  specializationId String
+  staffProfileId   String? @unique // diisi kalau dokter ini juga punya akun login (StaffProfile role DOCTOR)
+  nik              String
+  fullName         String // termasuk gelar, misal "dr. Andi Wijaya, Sp.PD"
+  licenseNumber    String // no_izin_praktek (SIP)
+  isActive         Boolean @default(true)
+
+  clinic         Clinic           @relation(fields: [tenantId], references: [id])
+  specialization Specialization   @relation(fields: [specializationId], references: [id])
+  staffProfile   StaffProfile?    @relation(fields: [staffProfileId], references: [id])
+  schedules      DoctorSchedule[]
+
+  @@unique([tenantId, nik])
+  @@index([tenantId])
+}
+
+model DoctorSchedule {
+  id           String @id @default(uuid())
+  tenantId     String
+  doctorId     String
+  poliId       String
+  dayOfWeek    Int // 1=Senin ... 7=Minggu (dari "hari" di dokumen asli, dibikin Int biar gampang dicek konflik)
+  startTime    String // "08:00" — disimpan String (bukan DateTime) karena cuma jam-menit berulang tiap minggu, bukan tanggal spesifik
+  endTime      String // "12:00"
+  patientQuota Int // kuota_pasien
+
+  clinic     Clinic                    @relation(fields: [tenantId], references: [id])
+  doctor     DoctorProfile             @relation(fields: [doctorId], references: [id])
+  poli       Poli                      @relation(fields: [poliId], references: [id])
+  exceptions DoctorScheduleException[]
+
+  @@index([tenantId, doctorId])
+  @@index([tenantId, poliId, dayOfWeek])
+}
+
+// TAMBAHAN dari rekomendasi kita — tidak ada di dokumen asli, tapi "cuti dokter" di
+// Next Steps §9 butuh cara override jadwal mingguan di 1 tanggal spesifik.
+model DoctorScheduleException {
+  id               String   @id @default(uuid())
+  tenantId         String
+  doctorScheduleId String
+  exceptionDate    DateTime // tanggal spesifik yang di-override
+  isAvailable      Boolean  @default(false) // false = cuti/libur; true = buka di luar kuota normal
+  reason           String?
+
+  doctorSchedule DoctorSchedule @relation(fields: [doctorScheduleId], references: [id])
+
+  @@unique([doctorScheduleId, exceptionDate])
+  @@index([tenantId])
+}
+
+// ============================================================
+// 9. RBAC Dinamis — Role & Permission (technical design doc §3.10)
+// menggantikan StaffRole enum tetap
+// ============================================================
+
+// GLOBAL — katalog fitur/permission, dikelola developer platform, SAMA untuk semua tenant
+model Permission {
+  id          String  @id @default(uuid())
+  name        String  @unique // "pasien:create", "kasir:pay", "stok:opname"
+  menuGroup   String // "Pendaftaran", "Kasir", "Farmasi" — buat grouping di UI Master Role
+  description String?
+
+  rolePermissions RolePermission[]
+}
+
+// TENANT-SCOPED — role bisa dikustom per klinik (bukan fixed enum lagi)
+model Role {
+  id          String  @id @default(uuid())
+  tenantId    String
+  name        String // "Dokter", "Kasir", "Admin Gudang", atau nama custom klinik
+  description String?
+
+  clinic          Clinic           @relation(fields: [tenantId], references: [id])
+  rolePermissions RolePermission[]
+  staffProfiles   StaffProfile[]
+
+  @@unique([tenantId, name])
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+// ============================================================
+// 10. Audit Log (technical design doc §3.11)
+// ============================================================
+
+enum AuditActionType {
+  INSERT
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+}
+
+model AuditLog {
+  id         String          @id @default(uuid())
+  tenantId   String
+  userId     String? // nullable: aksi bisa gagal-login (user belum tentu valid)
+  actionAt   DateTime        @default(now())
+  tableName  String // "PatientProfile", "VisitTransaction", dst
+  actionType AuditActionType
+  recordId   String?
+  oldData    Json?
+  newData    Json?
+  ipAddress  String?
+  userAgent  String?
+
+  clinic Clinic @relation(fields: [tenantId], references: [id])
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, actionAt])
+  @@index([tenantId, tableName, recordId])
 }

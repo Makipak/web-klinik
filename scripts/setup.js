@@ -53,6 +53,10 @@ function diagnosePortConflict(port, service) {
       `>> Cek satu-satu: Get-Process -Id <PID> di PowerShell. Kalau ketemu Laragon/PostgreSQL/Redis native,` +
         ` stop dulu (lihat panduan "Windows + Laragon" di README.md) baru ulangi 'pnpm setup'.`
     );
+    console.log(
+      `>> Kalau service native itu WAJIB tetap nyala (dipakai project lain), jangan distop — pakai ` +
+        `'docker-compose.override.yml' buat remap port Docker-nya proyek ini aja (lihat contoh di README.md).`
+    );
   } else if (!isWin) {
     console.log(
       `>> Kalau ada proses postgres/redis di luar Docker yang muncul di atas, stop dulu ` +

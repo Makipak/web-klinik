@@ -14,6 +14,8 @@ import {
   ChevronsRight,
   LogOut,
   Shield,
+  UserRound,
+  KeyRound,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 
@@ -36,6 +38,9 @@ type SidebarGroup = {
   href?: string;
   icon: typeof Home;
   items?: SidebarItem[];
+  /// Kalau diisi, group ini cuma tampil buat staff yang punya permission ini
+  /// (atau isSuperAdminTenant) — lihat useAuth().hasPermission di Layout() di bawah.
+  requiredPermission?: string;
 };
 
 const sidebarGroups: SidebarGroup[] = [
@@ -68,6 +73,12 @@ const sidebarGroups: SidebarGroup[] = [
     items: [{ label: 'Dispense & Stok Obat', href: '/farmasi' }],
   },
   {
+    label: 'Dokter & Jadwal',
+    icon: UserRound,
+    requiredPermission: 'doctors:manage',
+    items: [{ label: 'Spesialisasi, Dokter & Jadwal', href: '/dokter' }],
+  },
+  {
     label: 'Kasir & Billing',
     icon: Wallet,
     items: [{ label: 'Kasir', href: '/kasir' }],
@@ -76,6 +87,12 @@ const sidebarGroups: SidebarGroup[] = [
     label: 'Laporan',
     icon: BarChart3,
     items: [{ label: 'Dashboard KPI', href: '/dashboard' }],
+  },
+  {
+    label: 'Manajemen Akses',
+    icon: KeyRound,
+    requiredPermission: 'roles:manage',
+    items: [{ label: 'Master Role', href: '/master-role' }],
   },
   {
     label: 'Info',
@@ -192,7 +209,7 @@ function SidebarGroupItem({
 }
 
 export default function Layout() {
-  const { username, logout } = useAuth();
+  const { username, logout, hasPermission } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
@@ -203,6 +220,7 @@ export default function Layout() {
   };
 
   const width = collapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED;
+  const visibleGroups = sidebarGroups.filter((group) => !group.requiredPermission || hasPermission(group.requiredPermission));
 
   return (
     <div className="min-h-screen bg-[#F8FAF9]" style={{ fontFamily: "'Poppins', sans-serif" }}>
@@ -223,7 +241,7 @@ export default function Layout() {
         </div>
 
         <nav className="flex-1 overflow-y-auto py-4 flex flex-col gap-1">
-          {sidebarGroups.map((group) => (
+          {visibleGroups.map((group) => (
             <SidebarGroupItem
               key={group.label}
               group={group}

@@ -2,6 +2,10 @@ import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
 
+// Situs utama (marketing/direktori publik) — app terpisah, port 3000. Belum ada SSO lintas
+// app (lihat CLAUDE.md), jadi ini cuma navigasi biasa, bukan pertukaran sesi.
+const PUBLIC_SITE_URL = import.meta.env.VITE_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+
 export default function Layout() {
   const { patientName, logout } = useAuth();
   const navigate = useNavigate();
@@ -36,6 +40,7 @@ export default function Layout() {
           <Link to="/riwayat" style={navLinkStyle}>Riwayat Kunjungan</Link>
           <Link to="/invoice" style={navLinkStyle}>Invoice</Link>
           <Link to="/profil" style={navLinkStyle}>Profil</Link>
+          <a href={PUBLIC_SITE_URL} style={{ ...navLinkStyle, color: MUTED }}>Situs Utama</a>
           <span style={{ color: MUTED }}>Halo, {patientName}</span>
           <button onClick={handleLogout} style={logoutButtonStyle}>
             Keluar

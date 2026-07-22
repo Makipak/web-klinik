@@ -1,14 +1,20 @@
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
 import { ACCENT, ACCENT_SOFT, BORDER, FONT_DISPLAY, INK, MUTED } from '../theme';
 
-// TODO (belum wired ke API): ganti mock dengan GET /patients/me/summary
+// Sudah tersambung ke GET /visits/me sungguhan (modul Visits) — "Booking Mendatang"
+// di bawah nunjukin booking berstatus "scheduled" dengan jadwal terdekat.
 
-const MOCK_UPCOMING_VISIT = {
-  clinicName: 'Klinik Sehat Jaya',
-  poli: 'Poli Gigi & Mulut',
-  doctor: 'drg. Sarah Putri',
-  date: '2026-07-10T09:00:00',
-};
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+
+interface Visit {
+  id: string;
+  visitDate: string;
+  status: string;
+  clinic: { id: string; name: string } | null;
+  doctor: { id: string; fullName: string; specialization: string } | null;
+}
 
 const QUICK_ACTIONS = [
   { to: '/booking', label: 'Buat Booking Baru', desc: 'Pilih poli, klinik, dan jadwal dokter.' },
@@ -17,6 +23,34 @@ const QUICK_ACTIONS = [
 ];
 
 export default function DashboardPage() {
+  const { accessToken } = useAuth();
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        const res = await fetch(`${API_URL}/visits/me`, { headers: { Authorization: `Bearer ${accessToken}` } });
+        if (res.ok && !cancelled) setVisits(await res.json());
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  const upcomingVisit = useMemo(() => {
+    const now = Date.now();
+    return visits
+      .filter((v) => v.status === 'scheduled' && new Date(v.visitDate).getTime() >= now)
+      .sort((a, b) => new Date(a.visitDate).getTime() - new Date(b.visitDate).getTime())[0];
+  }, [visits]);
+
   return (
     <div>
       <p style={{ fontSize: '0.75rem', letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: 600, color: MUTED, margin: '0 0 0.25rem' }}>
@@ -38,13 +72,28 @@ export default function DashboardPage() {
         <h2 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.0625rem', fontWeight: 700, color: INK, margin: '0 0 1rem' }}>
           Booking Mendatang
         </h2>
-        <p style={{ margin: 0, fontSize: '0.9375rem', color: INK, lineHeight: 1.6 }}>
-          {MOCK_UPCOMING_VISIT.poli} — {MOCK_UPCOMING_VISIT.doctor}
-          <br />
-          {MOCK_UPCOMING_VISIT.clinicName}
-          <br />
-          <span style={{ color: MUTED }}>{new Date(MOCK_UPCOMING_VISIT.date).toLocaleString('id-ID')}</span>
-        </p>
+        {loading ? (
+          <p style={{ margin: 0, fontSize: '0.875rem', color: MUTED }}>Memuat...</p>
+        ) : upcomingVisit ? (
+          <p style={{ margin: 0, fontSize: '0.9375rem', color: INK, lineHeight: 1.6 }}>
+            {upcomingVisit.doctor ? `${upcomingVisit.doctor.specialization} — ${upcomingVisit.doctor.fullName}` : '-'}
+            <br />
+            {upcomingVisit.clinic?.name ?? '-'}
+            <br />
+            <span style={{ color: MUTED }}>
+              {new Date(upcomingVisit.visitDate).toLocaleString('id-ID', {
+                day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
+              })}
+            </span>
+          </p>
+        ) : (
+          <p style={{ margin: 0, fontSize: '0.875rem', color: MUTED, lineHeight: 1.6 }}>
+            Belum ada booking mendatang.{' '}
+            <Link to="/booking" style={{ color: ACCENT, fontWeight: 600, textDecoration: 'none' }}>
+              Buat booking baru
+            </Link>
+          </p>
+        )}
       </section>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '1rem', marginTop: '1.5rem', maxWidth: 760 }}>

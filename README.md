@@ -46,6 +46,15 @@ Prasyarat: Node.js >= 20, pnpm >= 9, Docker + Docker Compose.
 
 > **Windows + Laragon:** Laragon sering paket PostgreSQL dan/atau Redis sebagai service yang auto-start bareng Laragon, dan itu bentrok port dengan Postgres/Redis Docker punya proyek ini (`5432` dan `6379`). Sebelum `docker compose up -d`: buka Laragon → klik kanan komponen **PostgreSQL**/**Redis** di service list → **Stop**, lalu di **Menu → Preferences → Services** matikan "Auto start" untuk keduanya supaya tidak nyala lagi tiap Laragon dibuka. Kalau setup-nya masih error `P1000: Authentication failed` padahal `.env` sudah benar, itu tandanya service Laragon ini masih jalan — cek dengan `netstat -ano | findstr :5432`, kalau ada 2 proses listening di port yang sama berarti bentrok.
 >
+> **Ada Postgres/Redis native yang WAJIB tetap jalan** (dipakai project lain, jadi tidak bisa di-stop/disable)? Jangan ubah `docker-compose.yml` (itu ke-share ke seluruh tim). Buat file `docker-compose.override.yml` di root (sudah di-`.gitignore`, jadi aman, lokal ke mesin kamu aja):
+> ```yaml
+> services:
+>   postgres:
+>     ports:
+>       - "5433:5432"
+> ```
+> Docker Compose otomatis gabungin file ini kalau ada, tidak perlu flag tambahan. Terus update `.env` di mesin kamu, ganti `DATABASE_URL` jadi port `5433`. Kalau Redis-nya juga bentrok, tambahin blok `redis` serupa di override + ganti port di `REDIS_URL`.
+>
 > **Windows (tim frontend):** jalankan semua command di bawah lewat **PowerShell atau cmd biasa** — tidak perlu Git Bash/WSL, script `dev` sudah dibuat cross-platform (pakai `dotenv-cli`/`cross-env-shell`, bukan syntax bash `${VAR:-default}`). Yang tetap wajib:
 > - **Docker Desktop** harus running (bukan Docker Engine CLI seperti di Linux) — nyalakan dulu sebelum `docker compose up -d`. Disarankan pakai WSL2 backend (default di instalasi baru) buat performa volume yang lebih baik.
 > - Step 2 di bawah (`cp .env.example .env`) — di **cmd.exe** ganti jadi `copy .env.example .env`. Di **PowerShell**, `cp` sudah jadi alias `Copy-Item` bawaan jadi bisa dipakai langsung.

@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Mail, Lock, LogIn } from 'lucide-react';
+import { Mail, Lock, LogIn, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
+
+// Situs utama (marketing/direktori publik) — app terpisah, port 3000. Belum ada SSO lintas
+// app (lihat CLAUDE.md), jadi ini cuma navigasi biasa, bukan pertukaran sesi.
+const PUBLIC_SITE_URL = import.meta.env.VITE_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -39,17 +43,23 @@ export default function LoginPage() {
         padding: '1.5rem',
       }}
     >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 400,
-          background: '#fff',
-          border: `1px solid ${BORDER}`,
-          borderRadius: 16,
-          padding: '2.5rem',
-          boxShadow: '0 16px 40px -16px rgba(22,48,43,0.18)',
-        }}
-      >
+      <div style={{ width: '100%', maxWidth: 400 }}>
+        <a
+          href={PUBLIC_SITE_URL}
+          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem', color: MUTED, textDecoration: 'none', marginBottom: '1rem' }}
+        >
+          <ArrowLeft size={15} />
+          Kembali ke Beranda SIM Klinik
+        </a>
+        <div
+          style={{
+            background: '#fff',
+            border: `1px solid ${BORDER}`,
+            borderRadius: 16,
+            padding: '2.5rem',
+            boxShadow: '0 16px 40px -16px rgba(22,48,43,0.18)',
+          }}
+        >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center', marginBottom: '1.75rem' }}>
           <img src="/images/Logo.png" alt="SIM Klinik" style={{ height: 36, width: 'auto', objectFit: 'contain' }} />
           <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: '1.125rem', color: INK }}>SIM Klinik</span>
@@ -110,6 +120,7 @@ export default function LoginPage() {
             Daftar di sini
           </Link>
         </p>
+        </div>
       </div>
     </main>
   );

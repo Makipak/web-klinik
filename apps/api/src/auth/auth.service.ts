@@ -10,8 +10,21 @@ import { AuthenticatedUser } from './strategies/jwt.strategy';
 
 const PASSWORD_SALT_ROUNDS = 10;
 
+const USER_WITH_PROFILES_INCLUDE = {
+  patientProfile: true,
+  staffProfile: {
+    include: {
+      role: {
+        include: {
+          rolePermissions: { include: { permission: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.UserInclude;
+
 type UserWithProfiles = Prisma.UserGetPayload<{
-  include: { patientProfile: true; staffProfile: true };
+  include: typeof USER_WITH_PROFILES_INCLUDE;
 }>;
 
 @Injectable()
@@ -27,7 +40,7 @@ export class AuthService {
 
     const existing = await this.prisma.user.findUnique({
       where: { phone: dto.phone },
-      include: { patientProfile: true, staffProfile: true },
+      include: USER_WITH_PROFILES_INCLUDE,
     });
 
     // Nomor ini sudah punya akun (passwordHash terisi) — tidak boleh didaftarkan ulang.
@@ -49,7 +62,7 @@ export class AuthService {
         user = await this.prisma.user.update({
           where: { id: existing.id },
           data: { email: dto.email, passwordHash },
-          include: { patientProfile: true, staffProfile: true },
+          include: USER_WITH_PROFILES_INCLUDE,
         });
       } else {
         user = await this.prisma.user.create({
@@ -65,7 +78,7 @@ export class AuthService {
               },
             },
           },
-          include: { patientProfile: true, staffProfile: true },
+          include: USER_WITH_PROFILES_INCLUDE,
         });
       }
     } catch (err) {
@@ -82,7 +95,7 @@ export class AuthService {
   async login(dto: LoginDto) {
     const user = await this.prisma.user.findUnique({
       where: { email: dto.email },
-      include: { patientProfile: true, staffProfile: true },
+      include: USER_WITH_PROFILES_INCLUDE,
     });
     if (!user || !user.passwordHash) throw new UnauthorizedException('Email atau password salah');
 
@@ -100,7 +113,7 @@ export class AuthService {
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { patientProfile: true, staffProfile: true },
+      include: USER_WITH_PROFILES_INCLUDE,
     });
     if (!user) throw new UnauthorizedException();
     return this.sanitizeUser(user);
@@ -112,7 +125,9 @@ export class AuthService {
       email: user.email,
       userType: user.userType,
       tenantId: user.staffProfile?.tenantId,
-      role: user.staffProfile?.role,
+      patientProfileId: user.patientProfile?.id,
+      permissions: user.staffProfile?.role.rolePermissions.map((rp) => rp.permission.name),
+      isSuperAdminTenant: user.staffProfile?.isSuperAdminTenant,
     };
     const { accessToken, refreshToken } = await this.issueTokens(authUser);
     return { accessToken, refreshToken, user: this.sanitizeUser(user) };
@@ -124,7 +139,9 @@ export class AuthService {
       email: authUser.email,
       userType: authUser.userType,
       tenantId: authUser.tenantId,
-      role: authUser.role,
+      patientProfileId: authUser.patientProfileId,
+      permissions: authUser.permissions,
+      isSuperAdminTenant: authUser.isSuperAdminTenant,
     };
 
     const [accessToken, refreshToken] = await Promise.all([
@@ -142,7 +159,25 @@ export class AuthService {
   }
 
   private sanitizeUser(user: UserWithProfiles) {
-    const { passwordHash: _passwordHash, ...safeUser } = user;
-    return safeUser;
+    const { passwordHash: _passwordHash, staffProfile, ...safeUser } = user;
+    return {
+      ...safeUser,
+      // `role` di sini sengaja dikembalikan sebagai string nama Role (bukan object
+      // Role + rolePermissions lengkap) — mempertahankan bentuk lama `staffProfile.role`
+      // (dulu StaffRole enum) supaya clinic-console (AuthContext, ProfilKlinikPage) tidak
+      // perlu berubah. `permissions` ditambahkan di samping (bukan pengganti) supaya
+      // frontend bisa gating UI (nav item, tombol) tanpa perlu decode JWT sendiri.
+      staffProfile: staffProfile
+        ? {
+            id: staffProfile.id,
+            userId: staffProfile.userId,
+            tenantId: staffProfile.tenantId,
+            fullName: staffProfile.fullName,
+            isSuperAdminTenant: staffProfile.isSuperAdminTenant,
+            role: staffProfile.role.name,
+            permissions: staffProfile.role.rolePermissions.map((rp) => rp.permission.name),
+          }
+        : null,
+    };
   }
 }

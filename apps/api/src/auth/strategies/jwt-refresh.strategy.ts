@@ -25,7 +25,9 @@ export class JwtRefreshStrategy extends PassportStrategy(Strategy, 'jwt-refresh'
       email: payload.email,
       userType: payload.userType,
       tenantId: payload.tenantId,
-      role: payload.role,
+      patientProfileId: payload.patientProfileId,
+      permissions: payload.permissions,
+      isSuperAdminTenant: payload.isSuperAdminTenant,
     };
   }
 }

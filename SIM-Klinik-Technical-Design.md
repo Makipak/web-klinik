@@ -40,6 +40,10 @@
 | Nomor RM | **Per klinik**, bukan global | Tiap klinik atur sistem penomoran RM sendiri (dikonfirmasi user) |
 | Multi-tenant vs pilot | **Full multi-tenant sejak awal** (dikonfirmasi user), bukan bangun 1 klinik dulu | — |
 | Entry point booking pasien | **Poli/spesialisasi dulu**, baru klinik yang tersedia | Mengikuti mental model pasien ("saya butuh apa" bukan "saya mau ke klinik mana"), tervalidasi dari pola Klinik Pintar & UX reasoning |
+| Lokasi halaman "Master Data" (Master Dokter, Master Obat, dst) | **Tenant-scoped** (Master Dokter/Obat/Pasien-klinik milik 1 klinik) tetap di `clinic-console`, **BUKAN** app terpisah — konsisten pola `MasterTarifPage` yang sudah ada, cukup dibedakan lewat `RolesGuard` per halaman, bukan lewat app/port beda | Audiencenya staff yang sama yang sudah login ke `clinic-console`; app terpisah cuma nambah auth ganda & ops overhead tanpa benefit (dikonfirmasi user, 18 Juli 2026) |
+| Maintenance platform-wide (lintas klinik) | Butuh **app ke-5** terpisah (kerja sebutan sementara: `ops-console`), dipakai tim internal SIM-Klinik sendiri, BUKAN staff klinik | User (pemilik SaaS) konfirmasi mereka sendiri butuh akses maintenance lintas tenant (data dokter/klinik semua tenant) — beda actor dari `StaffProfile` yang selalu terikat 1 `tenantId`. Lihat Open Questions §8 poin 7 soal model data-nya |
+| RBAC: enum tetap vs dinamis | **Migrasi ke RBAC dinamis** (`Role`/`Permission`/`RolePermission`, DB-driven) — mengganti `StaffRole` enum tetap | Dikonfirmasi user (18 Juli 2026), mengadopsi desain dari `SQLQuery_ManajemenUser&RBAC.sql` yang dikasih atasan. Trade-off: `RolesGuard` yang sudah jalan (enum, in-memory) harus di-rombak jadi permission-check berbasis DB (butuh caching). Detail di 3.10 |
+| Scope Master Spesialis | **Tenant-scoped**, bukan taksonomi global | Dikonfirmasi user (18 Juli 2026): tiap klinik atur daftar spesialisasi sendiri, bukan daftar nasional yang di-share lintas tenant seperti `ServiceCategory`. Detail di 3.9 |
 
 ---
 
@@ -531,6 +535,215 @@ async getDashboardSummary(tenantId: string, dateRange: DateRange) {
 
 Export PDF/Excel dijalankan sebagai **background job** (BullMQ) kalau rentang data besar, supaya tidak blocking request — konsisten dengan pola job async lain di sistem ini (kuitansi WA/Email).
 
+### 3.9 Dokter, Spesialisasi & Jadwal Praktik
+
+Sumber: `Detail Struktur Tabel Klinik 1.0.docx` (dari atasan user, 18 Juli 2026) — diadaptasi ke konvensi Prisma & multi-tenant kita (semua tabel di dokumen asli **tidak** punya `tenant_id`; ditambahkan di sini karena skema aslinya sepertinya diasumsikan 1 klinik/1 DB, bukan SaaS multi-tenant).
+
+```prisma
+// TENANT-SCOPED (dikonfirmasi user, 18 Juli 2026 — beda dari ServiceCategory yang global)
+model Specialization {
+  id       String @id @default(uuid())
+  tenantId String
+  code     String // "SP-001"
+  name     String // "Spesialis Penyakit Dalam"
+
+  clinic       Clinic                @relation(fields: [tenantId], references: [id])
+  doctors      DoctorProfile[]
+  poliMappings SpecializationPoli[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+// Tabel penghubung many-to-many — 1 spesialisasi bisa praktik di beberapa poli/unit,
+// 1 poli bisa menerima beberapa spesialisasi (rel_spesialis_unit di dokumen asli;
+// "unit_pelayanan" di dokumen = Poli yang sudah ada di 3.2, tidak dibuat model baru)
+model SpecializationPoli {
+  id               String  @id @default(uuid())
+  specializationId String
+  poliId           String
+  isActive         Boolean @default(true)
+
+  specialization Specialization @relation(fields: [specializationId], references: [id])
+  poli           Poli           @relation(fields: [poliId], references: [id])
+
+  @@unique([specializationId, poliId])
+}
+
+// Master Dokter — terpisah dari User/StaffProfile (sama pola dengan PatientProfile
+// terpisah dari User, lihat 3.1): dokter bisa didaftarkan sebagai roster/master data
+// duluan (NIK, SIP) sebelum tentu punya akun login sendiri.
+model DoctorProfile {
+  id               String  @id @default(uuid())
+  tenantId         String
+  specializationId String
+  staffProfileId   String? @unique // diisi kalau dokter ini juga punya akun login (StaffProfile role DOCTOR)
+  nik              String
+  fullName         String  // termasuk gelar, misal "dr. Andi Wijaya, Sp.PD"
+  licenseNumber    String  // no_izin_praktek (SIP)
+  isActive         Boolean @default(true)
+
+  clinic         Clinic          @relation(fields: [tenantId], references: [id])
+  specialization Specialization  @relation(fields: [specializationId], references: [id])
+  staffProfile   StaffProfile?   @relation(fields: [staffProfileId], references: [id])
+  schedules      DoctorSchedule[]
+
+  @@unique([tenantId, nik])
+  @@index([tenantId])
+}
+
+model DoctorSchedule {
+  id           String   @id @default(uuid())
+  tenantId     String
+  doctorId     String
+  poliId       String
+  dayOfWeek    Int      // 1=Senin ... 7=Minggu (dari "hari" di dokumen asli, dibikin Int biar gampang dicek konflik)
+  startTime    String   // "08:00" — disimpan String (bukan DateTime) karena cuma jam-menit berulang tiap minggu, bukan tanggal spesifik
+  endTime      String   // "12:00"
+  patientQuota Int      // kuota_pasien
+
+  clinic Clinic        @relation(fields: [tenantId], references: [id])
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id])
+  poli   Poli          @relation(fields: [poliId], references: [id])
+  exceptions DoctorScheduleException[]
+
+  @@index([tenantId, doctorId])
+  @@index([tenantId, poliId, dayOfWeek])
+}
+
+// TAMBAHAN dari rekomendasi kita — tidak ada di dokumen asli, tapi "cuti dokter" di
+// Next Steps §9 butuh cara override jadwal mingguan di 1 tanggal spesifik.
+model DoctorScheduleException {
+  id               String   @id @default(uuid())
+  tenantId         String
+  doctorScheduleId String
+  exceptionDate    DateTime // tanggal spesifik yang di-override
+  isAvailable      Boolean  @default(false) // false = cuti/libur; true = buka di luar kuota normal
+  reason           String?
+
+  doctorSchedule DoctorSchedule @relation(fields: [doctorScheduleId], references: [id])
+
+  @@unique([doctorScheduleId, exceptionDate])
+  @@index([tenantId])
+}
+```
+
+> **Kenapa `DoctorProfile` terpisah dari `StaffProfile`:** dokter itu master data medis (NIK, SIP) yang bisa didaftarkan admin klinik duluan (mis. saat onboarding dokter baru), sebelum dokter itu tentu dikasih akun login. `staffProfileId` nullable jadi jembatan opsional kalau dokter itu juga perlu login ke `clinic-console`. Ini pola yang sama seperti `PatientProfile` vs `User` di 3.1.
+
+### 3.10 RBAC Dinamis — Role & Permission (menggantikan `StaffRole` enum tetap)
+
+Sumber: `SQLQuery_ManajemenUser&RBAC.sql` (dari atasan user, 18 Juli 2026), dikonfirmasi user untuk diadopsi menggantikan `StaffRole` enum yang sudah jalan.
+
+```prisma
+// GLOBAL — katalog fitur/permission, dikelola developer platform, SAMA untuk semua tenant
+model Permission {
+  id        String @id @default(uuid())
+  name      String @unique // "pasien:create", "kasir:pay", "stok:opname"
+  menuGroup String // "Pendaftaran", "Kasir", "Farmasi" — buat grouping di UI Master Role
+  description String?
+
+  rolePermissions RolePermission[]
+}
+
+// TENANT-SCOPED — role bisa dikustom per klinik (bukan fixed enum lagi)
+model Role {
+  id          String  @id @default(uuid())
+  tenantId    String
+  name        String  // "Dokter", "Kasir", "Admin Gudang", atau nama custom klinik
+  description String?
+
+  clinic          Clinic           @relation(fields: [tenantId], references: [id])
+  rolePermissions RolePermission[]
+  staffProfiles   StaffProfile[]
+
+  @@unique([tenantId, name])
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+```
+
+**Perubahan di `StaffProfile`** (field `role StaffRole` enum dihapus, diganti `roleId`):
+
+```prisma
+model StaffProfile {
+  id                 String  @id @default(uuid())
+  userId             String  @unique
+  tenantId           String
+  roleId             String
+  fullName           String?
+  isSuperAdminTenant Boolean @default(false) // akses mutlak ke semua menu DI TENANT INI SAJA
+
+  user   User   @relation(fields: [userId], references: [id])
+  clinic Clinic @relation(fields: [tenantId], references: [id])
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@index([tenantId])
+}
+```
+
+> **`isSuperAdminTenant` BUKAN "Platform Super-Admin".** Field ini di-scope ke 1 `tenantId` (bypass permission check di klinik itu saja) — fungsinya mirip `CLINIC_ADMIN` yang sudah ada, cuma lebih eksplisit. Ini **beda** dari "Platform Super-Admin" (`ops-console`, lintas semua tenant) yang dibahas di Open Questions §8 poin 7 — itu masih open, belum resolved oleh perubahan ini.
+
+**Migrasi `RolesGuard` — dari enum in-memory ke permission DB-driven:**
+
+`RolesGuard` yang sekarang (`apps/api/src/auth/guards/roles.guard.ts`) cuma bandingin `user.role` (klaim JWT, enum) dengan `@Roles(StaffRole.X)`. Setelah migrasi, JWT payload staff perlu bawa daftar `permission.name` (di-resolve saat login dari `Role → RolePermission → Permission`, di-cache di JWT supaya nggak query DB tiap request), dan guard baru (`PermissionsGuard`) cek keanggotaan permission, bukan role:
+
+```typescript
+// Ganti @Roles(StaffRole.CLINIC_ADMIN) → @RequirePermission('master-tarif:update')
+@RequirePermission('master-tarif:update')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+@Put('master-data/procedure-types/:id')
+updateProcedureType() { ... }
+```
+
+> **Trade-off:** permission di JWT berarti kalau admin ubah permission suatu role di tengah sesi, staff yang sudah login nggak langsung kena efeknya sampai token expired/refresh (max sesuai `JWT_EXPIRES_IN`). Ini trade-off yang wajar untuk kebanyakan SaaS (permission change bukan operasi darurat), tapi perlu didokumentasikan supaya nggak jadi bug report "kok belum keupdate".
+
+**Seed data yang wajib ada** sebelum `RolesGuard` lama dimatikan: migrasi 4 role existing (`DOCTOR`, `NURSE`, `ADMIN`, `CLINIC_ADMIN`) jadi row `Role` per tenant + seed `Permission` sesuai daftar endpoint yang sudah ada, supaya staff yang sudah terdaftar nggak kehilangan akses pas migrasi jalan.
+
+### 3.11 Audit Log
+
+Sumber: `SQLQuery_ManajemenUser&RBAC.sql`. Belum ada di desain kita sebelumnya — direkomendasikan kuat mengingat BRD §5.1 soal keamanan data medis & kepatuhan Kemenkes.
+
+```prisma
+enum AuditActionType {
+  INSERT
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+}
+
+model AuditLog {
+  id         String          @id @default(uuid())
+  tenantId   String
+  userId     String?         // nullable: aksi bisa gagal-login (user belum tentu valid)
+  actionAt   DateTime        @default(now())
+  tableName  String          // "PatientProfile", "VisitTransaction", dst
+  actionType AuditActionType
+  recordId   String?
+  oldData    Json?
+  newData    Json?
+  ipAddress  String?
+  userAgent  String?
+
+  clinic Clinic @relation(fields: [tenantId], references: [id])
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, actionAt])
+  @@index([tenantId, tableName, recordId])
+}
+```
+
+> **Cara isi tabel ini tanpa nulis manual di tiap service:** pertimbangkan Prisma [client extension](https://www.prisma.io/docs/orm/prisma-client/client-extensions) yang intercept semua `create`/`update`/`delete` query dan otomatis nulis row `AuditLog` — daripada manual panggil di 30+ service method dan pasti ada yang kelewat.
+
 ---
 
 ## 4. Alur Bisnis Utama
@@ -623,8 +836,11 @@ clinic-saas/
 | **Dokter** | Jadwal & antrean, halaman konsultasi, RME lengkap per pasien | Full access rekam medis |
 | **Perawat** | Vital signs, modul farmasi (dispense, stok) | Boleh input tindakan atas instruksi dokter, **tidak boleh** ubah master tarif (BRD 5.1) |
 | **Administrasi** | Registrasi walk-in, booking manual, kasir | Lihat data billing, **tanpa** akses data klinis |
+| **SuperAdmin** (belum diimplementasi) | `ops-console` (app baru): Master Dokter/Klinik/Pasien lintas tenant, katalog `SubscriptionPlan`, moderasi listing direktori | Actor platform-level, TIDAK terikat 1 `tenantId` — beda dari 4 aktor di atas. Lihat Open Questions §8 poin 7 |
 
 **Pattern penting:** beberapa halaman **1 route, isi beda per role** (misal `/patients/:id`) — enforcement WAJIB di backend (guard), bukan cuma disembunyikan di frontend.
+
+> **Update 18 Juli 2026:** contoh di bawah pakai `@Roles()` + enum (arsitektur lama). Sudah diputuskan migrasi ke RBAC dinamis (`@RequirePermission()`, lihat 3.10) — contoh ini dipertahankan sebagai referensi pola lama sampai migrasi selesai, jangan dipakai buat kode baru.
 
 ```typescript
 @Roles(Role.Doctor, Role.Nurse)
@@ -678,6 +894,14 @@ updateProcedureType() { ... } // HANYA admin — sesuai requirement BRD
 4. ~~**Grace period subscription expired** — langsung diblokir total atau ada masa tenggang sebelum dikunci?~~ ✅ Resolved (dikonfirmasi user, 6 Juli 2026): email peringatan dikirim sebelum `endDate` kalau masih ada booking aktif; begitu benar-benar expired → klinik hilang dari direktori & tidak bisa terima booking baru, **tapi booking yang sudah dibuat sebelumnya tetap boleh jalan sampai selesai**. Detail di 3.7.
 5. ~~**Dashboard** — perlu breakdown lebih detail soal source data & refresh interval untuk tiap chart (real-time vs cached).~~ ✅ Resolved: BRD v1.0 §4.6 sudah kasih detail lengkap, lihat bagian 3.8.
 6. **Scope multi-tenant vs BRD** — BRD v1.0 fokus ke kebutuhan fungsional operasional per-klinik, tidak menyebut SaaS/direktori publik/subscription. Dikonfirmasi user (3 Juli 2026): arsitektur **tetap B2B2C multi-tenant SaaS** sesuai keputusan di bagian 2 — BRD memang scope-nya di level operasional, bukan level bisnis SaaS.
+7. **Model data untuk SuperAdmin (platform-wide)** — dikonfirmasi user (18 Juli 2026) mereka butuh maintenance lintas tenant, tapi model data-nya belum diputuskan. Dua opsi:
+   | Opsi | Kelebihan | Kekurangan |
+   |---|---|---|
+   | **A. Reuse `StaffProfile`**, `tenantId` dibikin nullable, tambah `StaffRole.SUPER_ADMIN` | Sedikit model baru, guard existing (`RolesGuard`) bisa dipakai lagi | Setiap query yang asumsi `tenantId` selalu ada harus di-audit ulang biar nggak ada bug null-check kelewat — sekali lolos, `SUPER_ADMIN` bisa kebaca query lintas tenant secara nggak sengaja |
+   | **B. Model terpisah** (`PlatformAdmin`, bukan `StaffProfile`) | Isolasi penuh dari kode tenant-scoped, RLS sama sekali nggak menyentuh actor ini secara eksplisit — sesuai semangat "defense-in-depth" di keputusan #2 | Perlu guard/strategy JWT terpisah (duplikasi kecil dari `JwtAuthGuard`/`RolesGuard`) |
+
+   Rekomendasi sementara: **opsi B**, konsisten sama filosofi "eksplisit lebih aman daripada implisit" yang sudah dipakai di keputusan RLS (#2). Masih **open** — beda dari `isSuperAdminTenant` di 3.10 yang sudah resolved (itu per-tenant, bukan platform-wide). Belum final, belum ada actor/app-nya diimplementasi.
+8. ~~**Struktur tabel dari atasan**~~ ✅ Resolved sebagian (18 Juli 2026): sudah dapat detail lengkap `Detail Struktur Tabel Klinik 1.0.docx` (ERD Fasyankes: Master Spesialis, Master Unit Pelayanan, Master Dokter, Jadwal Dokter) dan `SQLQuery_ManajemenUser&RBAC.sql` (modul RBAC). Sudah dituangkan ke 3.9–3.11. **Dikonfirmasi:** semua tabel di dokumen asli sengaja tidak punya `tenant_id` (bukan kelalaian — kemungkinan ERD memang cuma digambar sederhana), sudah ditambahkan eksplisit di skema kita mengikuti keputusan RLS (#2). Belum ada `mst_tenant` (persis `Clinic` kita) yang dilihat langsung — direferensikan di SQL tapi tidak ditunjukkan strukturnya.
 
 ---
 
@@ -693,6 +917,13 @@ updateProcedureType() { ... } // HANYA admin — sesuai requirement BRD
 - [ ] Background job (BullMQ) — email peringatan H- sebelum `endDate` subscription kalau ada booking aktif (lihat 3.7)
 - [ ] Enforcement subscription expired — filter direktori & guard booking baru terpisah dari `FeatureGuard` (lihat 3.7)
 - [ ] Screen check-in di clinic-console untuk staf verifikasi manual BPJS/asuransi (lihat 4.2)
+- [ ] Master data pages tenant-scoped di `clinic-console`: Master Dokter, Master Spesialisasi, Jadwal Dokter, Master Obat (perluasan dari `Medicine` yang sudah ada) — ikuti pola `MasterTarifPage` yang sudah ada (lihat 2, 3.9, 5)
+- [ ] Desain & scaffold `ops-console` (app ke-5, platform-wide/SuperAdmin) — termasuk keputusan model data-nya (lihat Open Questions §8 poin 7, masih open)
+- [ ] **Implementasi schema Prisma** untuk 3.9 (`Specialization`, `SpecializationPoli`, `DoctorProfile`, `DoctorSchedule`, `DoctorScheduleException`), 3.10 (`Permission`, `Role`, `RolePermission`, ubah `StaffProfile.role` enum → `roleId`), 3.11 (`AuditLog`) — belum ditulis ke `schema.prisma` asli, baru di dokumen ini (lihat catatan proses di bawah)
+- [ ] **Migrasi `RolesGuard` → `PermissionsGuard`** (3.10) — termasuk seed `Role`/`Permission` dari 4 role existing supaya staff lama tidak kehilangan akses
+- [ ] Guard/decorator baru `@RequirePermission()` menggantikan `@Roles()` secara bertahap di semua controller yang sudah pakai `@Roles()` (lihat daftar existing usage: `PATCH /clinics/me`, dll)
+
+> **Catatan proses (18 Juli 2026):** perubahan schema di atas (3.9–3.11) baru ditulis di dokumen ini, **belum diterapkan ke `apps/api/prisma/schema.prisma`** atau kode `RolesGuard`/`roles.decorator.ts` yang sebenarnya — sengaja tidak diedit langsung di sesi ini karena ada indikasi file `schema.prisma` yang terbaca tidak konsisten dengan versi yang sudah di-pull user (butuh verifikasi lingkungan lebih dulu). Terapkan lewat Claude Code di environment dev yang sudah terverifikasi (`pnpm db:migrate` bisa langsung dites di situ), bukan copy-paste manual.
 
 ---
 

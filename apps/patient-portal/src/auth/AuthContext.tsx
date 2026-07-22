@@ -9,6 +9,7 @@ interface LoginResponse {
   accessToken: string;
   user: {
     email: string;
+    phone: string | null;
     patientProfile: { id: string; fullName: string } | null;
   };
 }
@@ -25,6 +26,7 @@ interface AuthState {
   isAuthenticated: boolean;
   patientName: string | null;
   patientProfileId: string | null;
+  patientPhone: string | null;
   accessToken: string | null;
   login: (email: string, password: string) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
@@ -37,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [patientName, setPatientName] = useState<string | null>(null);
   const [patientProfileId, setPatientProfileId] = useState<string | null>(null);
+  const [patientPhone, setPatientPhone] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
   async function login(email: string, password: string) {
@@ -55,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(token);
     setPatientName(user.patientProfile?.fullName ?? user.email);
     setPatientProfileId(user.patientProfile?.id ?? null);
+    setPatientPhone(user.phone);
     setIsAuthenticated(true);
   }
 
@@ -75,11 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsAuthenticated(false);
     setPatientName(null);
     setPatientProfileId(null);
+    setPatientPhone(null);
     setAccessToken(null);
   }
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, patientName, patientProfileId, accessToken, login, register, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, patientName, patientProfileId, patientPhone, accessToken, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );
