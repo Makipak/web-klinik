@@ -30,6 +30,7 @@ export class RbacService {
           tenantId,
           name: dto.name,
           description: dto.description,
+          kind: dto.kind,
           rolePermissions: { create: dto.permissionIds.map((permissionId) => ({ permissionId })) },
         },
         include: { rolePermissions: { include: { permission: true } }, _count: { select: { staffProfiles: true } } },
@@ -56,7 +57,7 @@ export class RbacService {
         }
         return tx.role.update({
           where: { id },
-          data: { name: dto.name, description: dto.description },
+          data: { name: dto.name, description: dto.description, kind: dto.kind },
           include: { rolePermissions: { include: { permission: true } }, _count: { select: { staffProfiles: true } } },
         });
       });

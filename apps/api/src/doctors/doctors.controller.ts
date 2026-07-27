@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -18,6 +18,17 @@ export class DoctorsController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.doctorsService.listDoctors(user.tenantId!);
+  }
+
+  /// Dokter yang jadwal praktik di poliId ini HARI INI dan kuotanya belum penuh — dipakai
+  /// Registrasi Walk-In (clinic-console) supaya staf cuma pilih Poli, dokternya kefilter
+  /// otomatis. Beda dari listSchedules di bawah (itu semua jadwal 1 dokter, bukan lintas
+  /// dokter buat 1 poli hari ini).
+  @UseGuards(JwtAuthGuard)
+  @Get('available')
+  listAvailable(@CurrentUser() user: AuthenticatedUser, @Query('poliId') poliId: string) {
+    if (!user.tenantId) throw new ForbiddenException('Hanya staff klinik yang bisa mengakses ini');
+    return this.doctorsService.listAvailableDoctors(user.tenantId, poliId);
   }
 
   @UseGuards(JwtAuthGuard, PermissionsGuard)

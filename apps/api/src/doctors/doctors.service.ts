@@ -86,6 +86,69 @@ export class DoctorsService {
     return this.prisma.doctorProfile.update({ where: { id }, data: dto, include: { specialization: true } });
   }
 
+  /// Dokter yang jadwal praktik di poliId ini HARI INI (dayOfWeek dihitung dari tanggal
+  /// server sekarang) dan sisa kuotanya masih > 0 — dipakai Registrasi Walk-In. Sengaja belum
+  /// cek DoctorScheduleException (cuti/libur per tanggal) — model itu ada tapi endpoint/UI-nya
+  /// belum dibuat sama sekali, lihat catatan gap di CLAUDE.md.
+  /// bookedCount dihitung dari SEMUA Visit dokter itu hari ini (bukan per-slot jadwal, karena
+  /// Visit tidak menyimpan referensi ke DoctorSchedule) — kalau dokter kebetulan punya lebih
+  /// dari satu jadwal di poli+hari yang sama, quota-nya dijumlahkan.
+  async listAvailableDoctors(tenantId: string, poliId: string) {
+    await this.assertPoliBelongsToTenant(tenantId, poliId);
+
+    const jsDay = new Date().getDay(); // 0=Minggu..6=Sabtu
+    const dayOfWeek = jsDay === 0 ? 7 : jsDay; // konversi ke konvensi backend 1=Senin..7=Minggu
+
+    const schedules = await this.prisma.doctorSchedule.findMany({
+      where: { tenantId, poliId, dayOfWeek },
+      include: { doctor: { include: { specialization: true } } },
+    });
+    const activeSchedules = schedules.filter((s) => s.doctor.isActive);
+    if (activeSchedules.length === 0) return [];
+
+    const doctorIds = [...new Set(activeSchedules.map((s) => s.doctorId))];
+
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(startOfDay);
+    endOfDay.setDate(endOfDay.getDate() + 1);
+
+    const visitCounts = await this.prisma.visit.groupBy({
+      by: ['doctorId'],
+      where: {
+        doctorId: { in: doctorIds },
+        visitDate: { gte: startOfDay, lt: endOfDay },
+        status: { not: 'cancelled' },
+      },
+      _count: { _all: true },
+    });
+    const bookedByDoctor = new Map(visitCounts.map((v) => [v.doctorId, v._count._all]));
+
+    const quotaByDoctor = new Map<string, number>();
+    for (const s of activeSchedules) {
+      quotaByDoctor.set(s.doctorId, (quotaByDoctor.get(s.doctorId) ?? 0) + s.patientQuota);
+    }
+
+    return doctorIds
+      .map((doctorId) => {
+        const schedule = activeSchedules.find((s) => s.doctorId === doctorId)!;
+        const quota = quotaByDoctor.get(doctorId)!;
+        const booked = bookedByDoctor.get(doctorId) ?? 0;
+        return {
+          id: doctorId,
+          fullName: schedule.doctor.fullName,
+          specialization: schedule.doctor.specialization.name,
+          startTime: schedule.startTime,
+          endTime: schedule.endTime,
+          quota,
+          booked,
+          remainingQuota: Math.max(0, quota - booked),
+        };
+      })
+      .filter((d) => d.remainingQuota > 0)
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  }
+
   // --- Public listing (dipakai patient-portal/public-site cari dokter lintas klinik) ---
   // Sengaja pakai `select` eksplisit (bukan `include`) supaya field sensitif DoctorProfile
   // (NIK) TIDAK PERNAH ikut ke response publik ini — beda dari listDoctors() di atas yang

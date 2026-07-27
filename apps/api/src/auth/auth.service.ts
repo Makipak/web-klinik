@@ -12,6 +12,7 @@ const PASSWORD_SALT_ROUNDS = 10;
 
 const USER_WITH_PROFILES_INCLUDE = {
   patientProfile: true,
+  platformAdmin: true,
   staffProfile: {
     include: {
       role: {
@@ -126,6 +127,7 @@ export class AuthService {
       userType: user.userType,
       tenantId: user.staffProfile?.tenantId,
       patientProfileId: user.patientProfile?.id,
+      staffProfileId: user.staffProfile?.id,
       permissions: user.staffProfile?.role.rolePermissions.map((rp) => rp.permission.name),
       isSuperAdminTenant: user.staffProfile?.isSuperAdminTenant,
     };
@@ -140,6 +142,7 @@ export class AuthService {
       userType: authUser.userType,
       tenantId: authUser.tenantId,
       patientProfileId: authUser.patientProfileId,
+      staffProfileId: authUser.staffProfileId,
       permissions: authUser.permissions,
       isSuperAdminTenant: authUser.isSuperAdminTenant,
     };
@@ -164,9 +167,12 @@ export class AuthService {
       ...safeUser,
       // `role` di sini sengaja dikembalikan sebagai string nama Role (bukan object
       // Role + rolePermissions lengkap) — mempertahankan bentuk lama `staffProfile.role`
-      // (dulu StaffRole enum) supaya clinic-console (AuthContext, ProfilKlinikPage) tidak
-      // perlu berubah. `permissions` ditambahkan di samping (bukan pengganti) supaya
-      // frontend bisa gating UI (nav item, tombol) tanpa perlu decode JWT sendiri.
+      // (dulu StaffRole enum) supaya clinic-console (ProfilKlinikPage) tidak perlu berubah.
+      // `permissions` ditambahkan di samping (bukan pengganti) supaya frontend bisa gating UI
+      // (nav item, tombol) tanpa perlu decode JWT sendiri. `roleKind` BEDA dari `role` — itu
+      // RoleKind enum (CLINIC_ADMIN/DOCTOR/FARMASI_KASIR/ADMIN/CUSTOM), dipakai clinic-console
+      // AuthContext buat pilih dashboard/sidebar bawaan, TIDAK bisa pakai `role` (nama Role
+      // bebas per klinik, lihat catatan RoleKind di schema.prisma).
       staffProfile: staffProfile
         ? {
             id: staffProfile.id,
@@ -175,6 +181,7 @@ export class AuthService {
             fullName: staffProfile.fullName,
             isSuperAdminTenant: staffProfile.isSuperAdminTenant,
             role: staffProfile.role.name,
+            roleKind: staffProfile.role.kind,
             permissions: staffProfile.role.rolePermissions.map((rp) => rp.permission.name),
           }
         : null,

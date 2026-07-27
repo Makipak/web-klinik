@@ -21,20 +21,20 @@ import {
   X,
   Sparkles,
 } from 'lucide-react';
-import { apiPost, ApiError } from '../../lib/api';
+import { apiGet, apiPost, ApiError } from '../../lib/api';
 
 /* ------------------------------------------------------------------
    Halaman gabungan: Cari Dokter + Pendaftaran Pasien (satu halaman,
    satu alur). Menggantikan /pasien (form poli/klinik manual) dan
    /pasien/cari-dokter (pencarian dokter) yang sebelumnya terpisah.
 
-   Alur baru:
-   1) 'browse'    — cari dokter (nama/spesialisasi/poli) + kalender
-                     filter hari. Layanan SIM Klinik (klinik yang
-                     sudah berlangganan) SELALU tampil paling atas,
-                     baik saat halaman baru dibuka maupun saat user
-                     sedang mencari. Jadwal praktik di kartu dokter
-                     hanya INFORMASI (tidak bisa diklik/dipilih).
+   Alur:
+   1) 'browse'    — cari dokter (nama/spesialisasi/poli/klinik) + kalender
+                     filter hari. Daftar dokter diambil dari GET /public/doctors
+                     (data asli lintas klinik dari Master Dokter clinic-console,
+                     sama sumber data dengan BookingPage.tsx di patient-portal).
+                     Jadwal praktik di kartu dokter hanya INFORMASI (tidak bisa
+                     diklik/dipilih).
    2) 'jadwal'    — muncul setelah klik "Buat Janji Temu" pada salah
                      satu dokter. Di sinilah pasien baru memilih
                      tanggal (dan otomatis jam sesuai jadwal dokter
@@ -48,61 +48,14 @@ import { apiPost, ApiError } from '../../lib/api';
                      step ini memanggil POST /patients/guest (identitas
                      pasien tanpa akun) yang sudah ada di backend.
 
-   Catatan: dokter yang bukan bagian dari klinik langganan SIM Klinik
-   (klinikId null) atau di luar Poli Umum/Poli Gigi belum bisa
-   dijadwalkan online — tombol "Buat Janji Temu" akan menampilkan
-   notifikasi, bukan redirect ke halaman lain (karena sekarang satu
-   halaman).
+   Catatan: halaman ini alur GUEST (tanpa login), sedangkan POST /visits
+   biasa wajib JWT pasien login — jadi submit di sini manggil
+   POST /visits/guest (versi publik, tanpa auth, khusus dipanggil dari sini)
+   bukan POST /visits. Lihat catatan keamanan di
+   apps/api/src/visits/dto/create-guest-visit.dto.ts.
 ------------------------------------------------------------------- */
 
-// ---------- Poli & Klinik (klinik = pelanggan SIM Klinik) ----------
-
-type Poli = { id: string; label: string };
-
-// Poli yang bisa didaftarkan online HANYA tersedia di klinik pelanggan SIM Klinik
-const poliList: Poli[] = [
-  { id: 'umum', label: 'Poli Umum' },
-  { id: 'gigi', label: 'Poli Gigi' },
-];
-
-type Klinik = {
-  id: number;
-  name: string;
-  address: string;
-  initials: string;
-  color: string;
-  supports: string[];
-};
-
-// Hanya klinik yang sudah berlangganan SIM Klinik yang masuk daftar ini
-const klinikList: Klinik[] = [
-  {
-    id: 1,
-    name: 'Klinik Armedika Kelapa Gading by SIM Klinik',
-    address: 'Komp. Ruko Gading Bukit Indah, Jl. Gading Kirana I No.10, Kelapa Gading Barat, Jakarta Utara 14240',
-    initials: 'A',
-    color: '#2F6F62',
-    supports: ['umum', 'gigi'],
-  },
-  {
-    id: 2,
-    name: 'Klinik Muslimedika Tebet by SIM Klinik',
-    address: 'Jl. Tebet Barat I No.10, RT.4/RW.2, Tebet Bar., Kec. Tebet, Kota Jakarta Selatan',
-    initials: 'M',
-    color: '#1868DB',
-    supports: ['umum'],
-  },
-  {
-    id: 3,
-    name: 'Klinik Pintar Dermaga Raya',
-    address: 'Jl. Dermaga Raya No.79, RT.4/RW.8, Klender, Kec. Duren Sawit, Jakarta Timur 13470',
-    initials: 'KP',
-    color: '#C97B4A',
-    supports: ['umum', 'gigi'],
-  },
-];
-
-// ---------- Dokter ----------
+// ---------- Dokter (data asli dari GET /public/doctors) ----------
 
 const DAY_LABELS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const DAY_FULL_LABELS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -111,19 +64,32 @@ const MONTH_LABELS = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
 
-type DoctorSchedule = { day: number; time: string }; // 0=Minggu ... 6=Sabtu
+// Backend: dayOfWeek 1=Senin ... 7=Minggu. JS Date#getDay(): 0=Minggu ... 6=Sabtu.
+// Cuma Minggu yang beda (7 vs 0) — 7 % 7 = 0, sisanya sama.
+function toJsDay(dayOfWeek: number) {
+  return dayOfWeek % 7;
+}
 
-type Doctor = {
+type RemoteSchedule = {
   id: string;
-  name: string;
-  specialization: string;
-  poli: string;
-  klinikId: number | null;
-  klinikName: string | null;
-  initials: string;
-  color: string;
-  schedules: DoctorSchedule[];
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  patientQuota: number;
+  poli: { id: string; name: string };
 };
+
+type RemoteDoctor = {
+  id: string;
+  fullName: string;
+  licenseNumber: string;
+  tenantId: string;
+  specialization: { id: string; name: string; code: string };
+  clinic: { id: string; name: string; address: string };
+  schedules: RemoteSchedule[];
+};
+
+type Doctor = RemoteDoctor & { initials: string; poliNames: string; color: string };
 
 const AVATAR_COLORS = [
   'bg-[#DCE7FB] text-[#123E8F]',
@@ -133,70 +99,13 @@ const AVATAR_COLORS = [
   'bg-[#E6E0FA] text-[#4B2FA8]',
 ];
 
-// klinikId terisi = dokter praktik di klinik pelanggan SIM Klinik (Poli Umum/Gigi).
-// klinikId null = dokter/poli di luar jaringan SIM Klinik, belum bisa dijadwalkan online.
-const rawDoctors: Omit<Doctor, 'initials' | 'color'>[] = [
-  {
-    id: 'd1', name: 'dr. Rizki Ramadhan', specialization: 'Dokter Umum', poli: 'Poli Umum',
-    klinikId: 2, klinikName: 'Klinik Muslimedika Tebet by SIM Klinik',
-    schedules: [{ day: 1, time: '08:00 - 12:00' }, { day: 3, time: '08:00 - 12:00' }, { day: 5, time: '13:00 - 17:00' }],
-  },
-  {
-    id: 'd3', name: 'drg. Bagus Wicaksono', specialization: 'Dokter Gigi', poli: 'Poli Gigi',
-    klinikId: 1, klinikName: 'Klinik Armedika Kelapa Gading by SIM Klinik',
-    schedules: [{ day: 1, time: '13:00 - 17:00' }, { day: 6, time: '09:00 - 13:00' }],
-  },
-  {
-    id: 'd6', name: 'dr. Intan Permatasari', specialization: 'Dokter Umum', poli: 'Poli Umum',
-    klinikId: 3, klinikName: 'Klinik Pintar Dermaga Raya',
-    schedules: [{ day: 0, time: '09:00 - 12:00' }, { day: 2, time: '08:00 - 12:00' }],
-  },
-  {
-    id: 'd2', name: 'dr. Amelia Putri, Sp.A', specialization: 'Spesialis Anak', poli: 'Poli Anak',
-    klinikId: null, klinikName: null,
-    schedules: [{ day: 2, time: '09:00 - 13:00' }, { day: 4, time: '09:00 - 13:00' }],
-  },
-  {
-    id: 'd4', name: 'dr. Salsabila Hidayat, Sp.KK', specialization: 'Spesialis Kulit & Kelamin', poli: 'Poli Kulit',
-    klinikId: null, klinikName: null,
-    schedules: [{ day: 3, time: '13:00 - 17:00' }, { day: 5, time: '08:00 - 12:00' }],
-  },
-  {
-    id: 'd5', name: 'dr. Fajar Nugroho, Sp.PD', specialization: 'Spesialis Penyakit Dalam', poli: 'Poli Penyakit Dalam',
-    klinikId: null, klinikName: null,
-    schedules: [{ day: 2, time: '13:00 - 17:00' }, { day: 4, time: '13:00 - 17:00' }, { day: 6, time: '08:00 - 11:00' }],
-  },
-  {
-    id: 'd7', name: 'dr. Yusuf Maulana, Sp.OG', specialization: 'Spesialis Kandungan', poli: 'Poli Kandungan',
-    klinikId: null, klinikName: null,
-    schedules: [{ day: 1, time: '09:00 - 13:00' }, { day: 6, time: '13:00 - 16:00' }],
-  },
-  {
-    id: 'd8', name: 'dr. Clara Anggraini, Sp.M', specialization: 'Spesialis Mata', poli: 'Poli Mata',
-    klinikId: null, klinikName: null,
-    schedules: [{ day: 4, time: '08:00 - 12:00' }],
-  },
-];
-
-const DOCTORS: Doctor[] = rawDoctors.map((doc, i) => ({
-  ...doc,
-  initials: doc.name.replace(/^(dr\.|drg\.)\s*/i, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase(),
-  color: AVATAR_COLORS[i % AVATAR_COLORS.length],
-}));
-
-function isSimKlinikDoctor(doc: Doctor) {
-  return doc.klinikId !== null;
-}
-
-function mapDoctorPoliToId(poliLabel: string): string | null {
-  const normalized = poliLabel.trim().toLowerCase();
-  if (normalized === 'poli umum') return 'umum';
-  if (normalized === 'poli gigi') return 'gigi';
-  return null;
-}
-
-function isOnlineBookable(doc: Doctor) {
-  return isSimKlinikDoctor(doc) && mapDoctorPoliToId(doc.poli) !== null;
+function toDoctor(doc: RemoteDoctor, i: number): Doctor {
+  return {
+    ...doc,
+    initials: doc.fullName.replace(/^(dr\.|drg\.)\s*/i, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase(),
+    poliNames: [...new Set(doc.schedules.map((s) => s.poli.name))].join(', '),
+    color: AVATAR_COLORS[i % AVATAR_COLORS.length],
+  };
 }
 
 // ---------- Kalender (dipakai di step 'browse' & step 'jadwal') ----------
@@ -226,6 +135,12 @@ function isPastDay(d: Date, today: Date) {
 
 type PaymentMethod = 'bpjs' | 'asuransi' | 'umum';
 
+const PAYMENT_TYPE_MAP: Record<PaymentMethod, 'BPJS' | 'INSURANCE' | 'GENERAL'> = {
+  bpjs: 'BPJS',
+  asuransi: 'INSURANCE',
+  umum: 'GENERAL',
+};
+
 // ---------- Step ----------
 
 type Step = 'browse' | 'jadwal' | 'data-diri';
@@ -245,56 +160,69 @@ export default function PasienPage() {
   const [step, setStep] = useState<Step>('browse');
 
   // ---- Browse (cari dokter) ----
+  const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [loadingDoctors, setLoadingDoctors] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [query, setQuery] = useState('');
-  const [dayFilter, setDayFilter] = useState<number | null>(null); // hari (0-6) dipakai untuk filter daftar dokter
+  const [dayFilter, setDayFilter] = useState<number | null>(null); // hari (0-6, JS convention) dipakai untuk filter daftar dokter
   const [selectedBrowseDate, setSelectedBrowseDate] = useState<Date | null>(null); // tanggal spesifik yang diklik, dipakai untuk highlight visual saja
   const [browseViewYear, setBrowseViewYear] = useState(today.getFullYear());
   const [browseViewMonth, setBrowseViewMonth] = useState(today.getMonth());
-  const [unavailableDoctor, setUnavailableDoctor] = useState<Doctor | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoadingDoctors(true);
+      setLoadError('');
+      try {
+        const data = await apiGet<RemoteDoctor[]>('/public/doctors');
+        if (!cancelled) setDoctors(data.map(toDoctor));
+      } catch (err) {
+        if (!cancelled) setLoadError(err instanceof ApiError ? err.message : 'Gagal memuat daftar dokter');
+      } finally {
+        if (!cancelled) setLoadingDoctors(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const browseCalendarCells = useMemo(() => buildCalendarGrid(browseViewYear, browseViewMonth), [browseViewYear, browseViewMonth]);
   const daysWithSchedule = useMemo(() => {
     const set = new Set<number>();
-    DOCTORS.forEach((doc) => doc.schedules.forEach((s) => set.add(s.day)));
+    doctors.forEach((doc) => doc.schedules.forEach((s) => set.add(toJsDay(s.dayOfWeek))));
     return set;
-  }, []);
+  }, [doctors]);
 
   const filteredDoctors = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return DOCTORS.filter((doc) => {
+    return doctors.filter((doc) => {
       const matchesQuery =
         q === '' ||
-        doc.name.toLowerCase().includes(q) ||
-        doc.specialization.toLowerCase().includes(q) ||
-        doc.poli.toLowerCase().includes(q) ||
-        (doc.klinikName?.toLowerCase().includes(q) ?? false);
-      const matchesDay = dayFilter === null || doc.schedules.some((s) => s.day === dayFilter);
+        doc.fullName.toLowerCase().includes(q) ||
+        doc.specialization.name.toLowerCase().includes(q) ||
+        doc.poliNames.toLowerCase().includes(q) ||
+        doc.clinic.name.toLowerCase().includes(q);
+      const matchesDay = dayFilter === null || doc.schedules.some((s) => toJsDay(s.dayOfWeek) === dayFilter);
       return matchesQuery && matchesDay;
     });
-  }, [query, dayFilter]);
-
-  // Layanan SIM Klinik selalu tampil paling atas — baik saat halaman baru
-  // dibuka (query kosong) maupun saat sedang mencari.
-  const simDoctors = useMemo(() => filteredDoctors.filter(isSimKlinikDoctor), [filteredDoctors]);
-  const otherDoctors = useMemo(() => filteredDoctors.filter((d) => !isSimKlinikDoctor(d)), [filteredDoctors]);
+  }, [doctors, query, dayFilter]);
 
   // ---- Jadwal (pilih tanggal & jam setelah "Buat Janji Temu") ----
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
   const [scheduleViewYear, setScheduleViewYear] = useState(today.getFullYear());
   const [scheduleViewMonth, setScheduleViewMonth] = useState(today.getMonth());
   const [appointmentDate, setAppointmentDate] = useState<Date | null>(null);
-  const [appointmentSchedule, setAppointmentSchedule] = useState<DoctorSchedule | null>(null);
+  const [appointmentSchedule, setAppointmentSchedule] = useState<RemoteSchedule | null>(null);
 
   const scheduleCalendarCells = useMemo(
     () => buildCalendarGrid(scheduleViewYear, scheduleViewMonth),
     [scheduleViewYear, scheduleViewMonth],
   );
   const selectedDoctorDays = useMemo(
-    () => new Set((selectedDoctor?.schedules ?? []).map((s) => s.day)),
-    [selectedDoctor],
-  );
-  const selectedKlinik = useMemo(
-    () => (selectedDoctor?.klinikId ? klinikList.find((k) => k.id === selectedDoctor.klinikId) ?? null : null),
+    () => new Set((selectedDoctor?.schedules ?? []).map((s) => toJsDay(s.dayOfWeek))),
     [selectedDoctor],
   );
 
@@ -304,9 +232,9 @@ export default function PasienPage() {
   const [whatsapp, setWhatsapp] = useState('');
   const [complaint, setComplaint] = useState('');
   const [payment, setPayment] = useState<PaymentMethod>('bpjs');
-  const [bpjsNumber, setBpjsNumber] = useState('');
-  const [insuranceName, setInsuranceName] = useState('');
-  const [insuranceNumber, setInsuranceNumber] = useState('');
+  const [bpjsCardNumber, setBpjsCardNumber] = useState('');
+  const [insuranceProvider, setInsuranceProvider] = useState('');
+  const [policyNumber, setPolicyNumber] = useState('');
 
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'submitting' | 'error'>('idle');
   const [submitError, setSubmitError] = useState('');
@@ -324,11 +252,8 @@ export default function PasienPage() {
   }, [selectedDoctor]);
 
   const canSubmit = useMemo(() => {
-    if (!name.trim() || !dateOfBirth || !whatsapp.trim() || !complaint.trim()) return false;
-    if (payment === 'bpjs' && !bpjsNumber.trim()) return false;
-    if (payment === 'asuransi' && (!insuranceName.trim() || !insuranceNumber.trim())) return false;
-    return true;
-  }, [name, dateOfBirth, whatsapp, complaint, payment, bpjsNumber, insuranceName, insuranceNumber]);
+    return Boolean(name.trim() && dateOfBirth && whatsapp.trim() && complaint.trim());
+  }, [name, dateOfBirth, whatsapp, complaint]);
 
   const handleExit = () => router.back();
 
@@ -366,11 +291,7 @@ export default function PasienPage() {
   };
 
   const handleBuatJanji = (doc: Doctor) => {
-    if (!isOnlineBookable(doc)) {
-      setUnavailableDoctor(doc);
-      return;
-    }
-    setUnavailableDoctor(null);
+    if (doc.schedules.length === 0) return; // belum ada jadwal praktik, tombol seharusnya disabled
     setSelectedDoctor(doc);
     setStep('jadwal');
   };
@@ -378,7 +299,7 @@ export default function PasienPage() {
   const handlePickAppointmentDate = (date: Date) => {
     if (!selectedDoctor) return;
     if (isPastDay(date, today)) return;
-    const schedule = selectedDoctor.schedules.find((s) => s.day === date.getDay());
+    const schedule = selectedDoctor.schedules.find((s) => toJsDay(s.dayOfWeek) === date.getDay());
     if (!schedule) return; // tanggal tidak sesuai hari praktik dokter
     setAppointmentDate(date);
     setAppointmentSchedule(schedule);
@@ -387,7 +308,7 @@ export default function PasienPage() {
   const canProceedJadwal = useMemo(() => Boolean(appointmentDate && appointmentSchedule), [appointmentDate, appointmentSchedule]);
 
   const handleSubmit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || !selectedDoctor || !appointmentDate || !appointmentSchedule) return;
     setSubmitStatus('submitting');
     setSubmitError('');
     try {
@@ -395,12 +316,29 @@ export default function PasienPage() {
       // SIM-Klinik-Technical-Design.md §3.1. Kalau nomor HP ini sudah pernah
       // dipakai sebelumnya, backend mengembalikan identitas yang sama
       // (isNewPatient: false) tanpa menimpa data lama.
-      await apiPost<{ userId: string; patientProfileId: string; isNewPatient: boolean }>('/patients/guest', {
-        fullName: name,
-        phone: whatsapp,
-        dateOfBirth,
-      });
-      // TODO: kirim sisa data booking (poli/dokter/jadwal/keluhan/payment) ke POST /visits begitu modul itu ada
+      const { patientProfileId } = await apiPost<{ userId: string; patientProfileId: string; isNewPatient: boolean }>(
+        '/patients/guest',
+        { fullName: name, phone: whatsapp, dateOfBirth },
+      );
+
+      const visitDateTime = new Date(appointmentDate);
+      const [hh, mm] = appointmentSchedule.startTime.split(':').map(Number);
+      visitDateTime.setHours(hh, mm, 0, 0);
+
+      const visitBody: Record<string, unknown> = {
+        tenantId: selectedDoctor.tenantId,
+        patientProfileId,
+        doctorId: selectedDoctor.id,
+        visitDate: visitDateTime.toISOString(),
+        paymentType: PAYMENT_TYPE_MAP[payment],
+      };
+      if (payment === 'bpjs' && bpjsCardNumber.trim()) visitBody.bpjsCardNumber = bpjsCardNumber.trim();
+      if (payment === 'asuransi' && insuranceProvider.trim() && policyNumber.trim()) {
+        visitBody.insuranceProvider = insuranceProvider.trim();
+        visitBody.policyNumber = policyNumber.trim();
+      }
+      await apiPost('/visits/guest', visitBody);
+
       setSubmitStatus('idle');
       setSubmitted(true);
     } catch (err) {
@@ -414,7 +352,6 @@ export default function PasienPage() {
     setQuery('');
     setDayFilter(null);
     setSelectedBrowseDate(null);
-    setUnavailableDoctor(null);
     setSelectedDoctor(null);
     setAppointmentDate(null);
     setAppointmentSchedule(null);
@@ -423,9 +360,6 @@ export default function PasienPage() {
     setWhatsapp('');
     setComplaint('');
     setPayment('bpjs');
-    setBpjsNumber('');
-    setInsuranceName('');
-    setInsuranceNumber('');
     setSubmitStatus('idle');
     setSubmitError('');
     setSubmitted(false);
@@ -434,7 +368,7 @@ export default function PasienPage() {
   const jadwalDisplay = useMemo(() => {
     if (!appointmentDate || !appointmentSchedule) return '-';
     const label = appointmentDate.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    return `${label} · ${appointmentSchedule.time}`;
+    return `${label} · ${appointmentSchedule.startTime}–${appointmentSchedule.endTime}`;
   }, [appointmentDate, appointmentSchedule]);
 
   if (submitted) {
@@ -447,8 +381,8 @@ export default function PasienPage() {
           <h1 className="mb-3 font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E]">Pendaftaran berhasil</h1>
           <p className="mb-8 text-sm leading-relaxed text-[#5C6B7A]">
             Terima kasih, <span className="font-semibold text-[#0B1F2E]">{name}</span>. Janji temu Anda
-            dengan <span className="font-semibold text-[#0B1F2E]">{selectedDoctor?.name}</span> di{' '}
-            <span className="font-semibold text-[#0B1F2E]">{selectedDoctor?.klinikName}</span> sudah kami
+            dengan <span className="font-semibold text-[#0B1F2E]">{selectedDoctor?.fullName}</span> di{' '}
+            <span className="font-semibold text-[#0B1F2E]">{selectedDoctor?.clinic.name}</span> sudah kami
             terima. Silakan tunggu konfirmasi dari petugas klinik.
           </p>
           <button
@@ -495,8 +429,7 @@ export default function PasienPage() {
           <h1 className="font-[Plus_Jakarta_Sans] text-2xl font-extrabold text-[#0B1F2E] md:text-3xl">{stepTitles[step]}</h1>
           {step === 'browse' && (
             <p className="mt-2 max-w-xl text-sm text-[#5C6B7A]">
-              Cari dokter berdasarkan nama, spesialisasi, poli, atau nama klinik. Layanan dari klinik pelanggan SIM
-              Klinik selalu ditampilkan terlebih dahulu.
+              Cari dokter berdasarkan nama, spesialisasi, poli, atau nama klinik dari jaringan klinik SIM Klinik.
             </p>
           )}
         </div>
@@ -524,24 +457,6 @@ export default function PasienPage() {
           </div>
 
           <section className="mx-auto max-w-6xl px-6 pb-20 pt-6">
-            {unavailableDoctor && (
-              <div className="mb-6 flex items-start gap-3 rounded-lg border border-[#F5D9B8] bg-[#FEF6EA] px-4 py-3 text-sm text-[#8A6D00]">
-                <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                <div className="flex-1">
-                  <p>
-                    Anda memilih <span className="font-semibold">{unavailableDoctor.name}</span> dari{' '}
-                    <span className="font-semibold">{unavailableDoctor.poli}</span>, namun poli ini belum
-                    tersedia untuk pendaftaran online. Saat ini pendaftaran online hanya melayani Poli
-                    Umum &amp; Poli Gigi di klinik yang sudah berlangganan SIM Klinik — silakan pilih
-                    dokter lain, atau hubungi klinik terkait langsung.
-                  </p>
-                </div>
-                <button type="button" onClick={() => setUnavailableDoctor(null)} aria-label="Tutup" className="shrink-0 text-[#8A6D00] hover:opacity-70">
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-
             <div className="grid gap-8 md:grid-cols-[320px_1fr]">
               {/* Kalender filter hari */}
               <div className="sticky top-24 h-fit rounded-2xl border border-[#E4EBF1] bg-white p-5 shadow-sm">
@@ -611,49 +526,39 @@ export default function PasienPage() {
 
               {/* Hasil */}
               <div>
-                {/* --- Layanan SIM Klinik (selalu di atas) --- */}
                 <div className="mb-3 flex items-center gap-2">
                   <span className="grid h-6 w-6 place-items-center rounded-full bg-[#EAF2FE] text-[#1868DB]">
                     <Sparkles size={13} />
                   </span>
-                  <p className="font-[Plus_Jakarta_Sans] text-sm font-bold text-[#0B1F2E]">Layanan SIM Klinik</p>
+                  <p className="font-[Plus_Jakarta_Sans] text-sm font-bold text-[#0B1F2E]">Dokter Tersedia</p>
                 </div>
 
-                {simDoctors.length === 0 ? (
-                  <div className="mb-8 rounded-2xl border border-dashed border-[#E4EBF1] bg-[#FAFCFE] p-6 text-center text-sm text-[#8A9AAA]">
-                    Tidak ada dokter SIM Klinik yang cocok dengan pencarian Anda.
-                  </div>
-                ) : (
-                  <div className="mb-8 grid gap-4 sm:grid-cols-2">
-                    {simDoctors.map((doc) => (
-                      <DoctorCard key={doc.id} doc={doc} highlighted onBuatJanji={() => handleBuatJanji(doc)} />
-                    ))}
+                {loadingDoctors && (
+                  <div className="rounded-2xl border border-dashed border-[#E4EBF1] bg-[#FAFCFE] p-10 text-center text-sm text-[#8A9AAA]">
+                    Memuat daftar dokter...
                   </div>
                 )}
 
-                {/* --- Dokter lainnya (di luar SIM Klinik) --- */}
-                {otherDoctors.length > 0 && (
-                  <>
-                    <div className="mb-3 flex items-center gap-2">
-                      <span className="grid h-6 w-6 place-items-center rounded-full bg-[#F3F8FB] text-[#5C6B7A]">
-                        <Stethoscope size={13} />
-                      </span>
-                      <p className="font-[Plus_Jakarta_Sans] text-sm font-bold text-[#0B1F2E]">Dokter Lainnya</p>
-                      <span className="text-xs text-[#8A9AAA]">(belum tersedia untuk pendaftaran online)</span>
+                {!loadingDoctors && loadError && (
+                  <div className="flex items-start gap-3 rounded-lg border border-[#F5D9B8] bg-[#FEF6EA] px-4 py-3 text-sm text-[#8A6D00]">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                    {loadError}
+                  </div>
+                )}
+
+                {!loadingDoctors && !loadError && (
+                  filteredDoctors.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[#E4EBF1] bg-[#FAFCFE] p-10 text-center">
+                      <p className="font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">Tidak ada dokter ditemukan</p>
+                      <p className="mt-1 text-sm text-[#8A9AAA]">Coba ubah kata kunci atau pilih hari lain.</p>
                     </div>
+                  ) : (
                     <div className="grid gap-4 sm:grid-cols-2">
-                      {otherDoctors.map((doc) => (
-                        <DoctorCard key={doc.id} doc={doc} highlighted={false} onBuatJanji={() => handleBuatJanji(doc)} />
+                      {filteredDoctors.map((doc) => (
+                        <DoctorCard key={doc.id} doc={doc} onBuatJanji={() => handleBuatJanji(doc)} />
                       ))}
                     </div>
-                  </>
-                )}
-
-                {simDoctors.length === 0 && otherDoctors.length === 0 && (
-                  <div className="rounded-2xl border border-dashed border-[#E4EBF1] bg-[#FAFCFE] p-10 text-center">
-                    <p className="font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">Tidak ada dokter ditemukan</p>
-                    <p className="mt-1 text-sm text-[#8A9AAA]">Coba ubah kata kunci atau pilih hari lain.</p>
-                  </div>
+                  )
                 )}
               </div>
             </div>
@@ -669,14 +574,12 @@ export default function PasienPage() {
               {selectedDoctor.initials}
             </span>
             <div className="min-w-0">
-              <p className="truncate font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{selectedDoctor.name}</p>
-              <p className="text-xs text-[#8A9AAA]">{selectedDoctor.specialization} · {selectedDoctor.poli}</p>
-              {selectedKlinik && (
-                <p className="mt-1 flex items-center gap-1 text-xs text-[#5C6B7A]">
-                  <Building2 size={12} className="shrink-0 text-[#0E9C93]" />
-                  {selectedKlinik.name}
-                </p>
-              )}
+              <p className="truncate font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{selectedDoctor.fullName}</p>
+              <p className="text-xs text-[#8A9AAA]">{selectedDoctor.specialization.name} · {selectedDoctor.poliNames}</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-[#5C6B7A]">
+                <Building2 size={12} className="shrink-0 text-[#0E9C93]" />
+                {selectedDoctor.clinic.name}
+              </p>
             </div>
           </div>
 
@@ -730,7 +633,7 @@ export default function PasienPage() {
 
             <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-[#8A9AAA]">
               <Clock size={14} className="mt-0.5 shrink-0" />
-              Hanya tanggal sesuai hari praktik {selectedDoctor.name} yang bisa dipilih (ditandai titik hijau).
+              Hanya tanggal sesuai hari praktik {selectedDoctor.fullName} yang bisa dipilih (ditandai titik hijau).
             </p>
 
             {appointmentDate && appointmentSchedule && (
@@ -740,7 +643,7 @@ export default function PasienPage() {
                   <p className="text-sm font-semibold text-[#0B1F2E]">
                     {appointmentDate.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
                   </p>
-                  <p className="text-xs text-[#5C6B7A]">Jam {appointmentSchedule.time}</p>
+                  <p className="text-xs text-[#5C6B7A]">Jam {appointmentSchedule.startTime}–{appointmentSchedule.endTime}</p>
                 </div>
               </div>
             )}
@@ -761,9 +664,9 @@ export default function PasienPage() {
       {step === 'data-diri' && selectedDoctor && (
         <section className="mx-auto max-w-2xl px-6 pb-20">
           <div className="mb-6 rounded-lg bg-[#F3F8FB] px-4 py-3 text-xs space-y-1">
-            <p className="text-[#5C6B7A]">Dokter: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.name}</span></p>
-            <p className="text-[#5C6B7A]">Poli: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.poli}</span></p>
-            <p className="text-[#5C6B7A]">Klinik: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.klinikName}</span></p>
+            <p className="text-[#5C6B7A]">Dokter: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.fullName}</span></p>
+            <p className="text-[#5C6B7A]">Poli: <span className="font-semibold text-[#0B1F2E]">{appointmentSchedule?.poli.name ?? selectedDoctor.poliNames}</span></p>
+            <p className="text-[#5C6B7A]">Klinik: <span className="font-semibold text-[#0B1F2E]">{selectedDoctor.clinic.name}</span></p>
             <p className="text-[#5C6B7A]">Jadwal: <span className="font-semibold text-[#0B1F2E]">{jadwalDisplay}</span></p>
           </div>
 
@@ -847,36 +750,48 @@ export default function PasienPage() {
                 </div>
 
                 {payment === 'bpjs' && (
-                  <input
-                    type="text"
-                    value={bpjsNumber}
-                    onChange={(e) => setBpjsNumber(e.target.value)}
-                    placeholder="Nomor Kartu / Peserta BPJS"
-                    className="mt-3 w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
-                  />
-                )}
-
-                {payment === 'asuransi' && (
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-3">
+                    <label className="mb-1.5 block text-xs font-semibold text-[#0B1F2E]">Nomor Kartu BPJS (opsional)</label>
                     <input
                       type="text"
-                      value={insuranceName}
-                      onChange={(e) => setInsuranceName(e.target.value)}
-                      placeholder="Nama Perusahaan Asuransi"
-                      className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
-                    />
-                    <input
-                      type="text"
-                      value={insuranceNumber}
-                      onChange={(e) => setInsuranceNumber(e.target.value)}
-                      placeholder="Nomor Polis / Kartu"
-                      className="w-full rounded-lg border border-[#E4EBF1] bg-white px-4 py-3 text-sm text-[#33424F] outline-none focus:border-[#1868DB]"
+                      value={bpjsCardNumber}
+                      onChange={(e) => setBpjsCardNumber(e.target.value)}
+                      placeholder="mis. 0001234567890"
+                      className="w-full rounded-lg border border-[#E4EBF1] px-3 py-2.5 text-sm outline-none focus:border-[#1868DB]"
                     />
                   </div>
                 )}
+                {payment === 'asuransi' && (
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#0B1F2E]">Penyedia Asuransi (opsional)</label>
+                      <input
+                        type="text"
+                        value={insuranceProvider}
+                        onChange={(e) => setInsuranceProvider(e.target.value)}
+                        placeholder="mis. Allianz"
+                        className="w-full rounded-lg border border-[#E4EBF1] px-3 py-2.5 text-sm outline-none focus:border-[#1868DB]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#0B1F2E]">Nomor Polis (opsional)</label>
+                      <input
+                        type="text"
+                        value={policyNumber}
+                        onChange={(e) => setPolicyNumber(e.target.value)}
+                        placeholder="mis. POL-9988"
+                        className="w-full rounded-lg border border-[#E4EBF1] px-3 py-2.5 text-sm outline-none focus:border-[#1868DB]"
+                      />
+                    </div>
+                  </div>
+                )}
 
-                {payment === 'umum' && (
+                {payment === 'umum' ? (
                   <p className="mt-3 text-xs text-[#8A9AAA]">Pembayaran dilakukan langsung di kasir setelah pemeriksaan.</p>
+                ) : (
+                  <p className="mt-3 text-xs leading-relaxed text-[#8A9AAA]">
+                    Boleh dikosongkan kalau belum ingat — tetap dicek ulang staf terhadap kartu fisik saat Anda check-in di klinik.
+                  </p>
                 )}
               </div>
 
@@ -906,42 +821,29 @@ export default function PasienPage() {
 
 // ---------- Kartu dokter (di step 'browse'; jadwal hanya info, tidak bisa diklik) ----------
 
-function DoctorCard({ doc, highlighted, onBuatJanji }: { doc: Doctor; highlighted: boolean; onBuatJanji: () => void }) {
+function DoctorCard({ doc, onBuatJanji }: { doc: Doctor; onBuatJanji: () => void }) {
+  const hasSchedule = doc.schedules.length > 0;
   return (
-    <div
-      className={`flex flex-col rounded-2xl border bg-white p-5 shadow-sm transition-shadow hover:shadow-md ${
-        highlighted ? 'border-[#1868DB]/30' : 'border-[#E4EBF1]'
-      }`}
-    >
+    <div className="flex flex-col rounded-2xl border border-[#E4EBF1] bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
       <div className="mb-3 flex items-center gap-3">
         <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-full font-[Plus_Jakarta_Sans] text-sm font-bold ${doc.color}`}>{doc.initials}</span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{doc.name}</p>
-          <p className="text-xs text-[#8A9AAA]">{doc.specialization}</p>
+          <p className="truncate font-[Plus_Jakarta_Sans] font-bold text-[#0B1F2E]">{doc.fullName}</p>
+          <p className="text-xs text-[#8A9AAA]">{doc.specialization.name}</p>
         </div>
-        {highlighted && (
-          <span className="shrink-0 rounded-full bg-[#EAF2FE] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#1868DB]">
-            SIM Klinik
-          </span>
-        )}
       </div>
 
-      <div className="mb-1 flex items-center gap-2 text-xs text-[#5C6B7A]">
-        <MapPin size={13} className="shrink-0 text-[#1868DB]" />
-        {doc.poli}
-      </div>
-
-      {doc.klinikName ? (
-        <div className="mb-4 flex items-start gap-2 text-xs text-[#8A9AAA]">
-          <Building2 size={13} className="mt-0.5 shrink-0 text-[#0E9C93]" />
-          {doc.klinikName}
-        </div>
-      ) : (
-        <div className="mb-4 flex items-start gap-2 text-xs text-[#8A9AAA]">
-          <Building2 size={13} className="mt-0.5 shrink-0 text-[#C7D2DB]" />
-          Klinik belum terdaftar di SIM Klinik
+      {doc.poliNames && (
+        <div className="mb-1 flex items-center gap-2 text-xs text-[#5C6B7A]">
+          <MapPin size={13} className="shrink-0 text-[#1868DB]" />
+          {doc.poliNames}
         </div>
       )}
+
+      <div className="mb-4 flex items-start gap-2 text-xs text-[#8A9AAA]">
+        <Building2 size={13} className="mt-0.5 shrink-0 text-[#0E9C93]" />
+        {doc.clinic.name}
+      </div>
 
       {/* Jadwal: informasi saja, tidak bisa diklik/dipilih di sini */}
       <div className="mb-4">
@@ -950,21 +852,28 @@ function DoctorCard({ doc, highlighted, onBuatJanji }: { doc: Doctor; highlighte
           Jadwal praktik
         </p>
         <div className="flex flex-wrap gap-2">
-          {doc.schedules.map((s, i) => (
-            <span
-              key={i}
-              className="rounded-full border border-[#E4EBF1] bg-[#F3F8FB] px-3 py-1 text-[11px] font-medium text-[#5C6B7A]"
-            >
-              {DAY_FULL_LABELS[s.day]} · {s.time}
+          {hasSchedule ? (
+            doc.schedules.map((s) => (
+              <span
+                key={s.id}
+                className="rounded-full border border-[#E4EBF1] bg-[#F3F8FB] px-3 py-1 text-[11px] font-medium text-[#5C6B7A]"
+              >
+                {DAY_FULL_LABELS[toJsDay(s.dayOfWeek)]} · {s.startTime}–{s.endTime}
+              </span>
+            ))
+          ) : (
+            <span className="rounded-full border border-[#E4EBF1] bg-[#F3F8FB] px-3 py-1 text-[11px] font-medium text-[#5C6B7A]">
+              Belum ada jadwal praktik
             </span>
-          ))}
+          )}
         </div>
       </div>
 
       <button
         type="button"
         onClick={onBuatJanji}
-        className="mt-auto flex items-center justify-center gap-2 rounded-lg bg-[#1868DB] py-2.5 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0F4EA8]"
+        disabled={!hasSchedule}
+        className="mt-auto flex items-center justify-center gap-2 rounded-lg bg-[#1868DB] py-2.5 font-[Plus_Jakarta_Sans] text-sm font-bold text-white transition-colors hover:bg-[#0F4EA8] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Stethoscope size={15} />
         Buat Janji Temu

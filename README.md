@@ -10,6 +10,7 @@ clinic-saas/
 │   ├── public-site/       # Next.js — direktori publik, SEO, entry point "poli-first"
 │   ├── patient-portal/    # React SPA (Vite) — booking, riwayat, invoice pasien
 │   ├── clinic-console/    # React SPA (Vite) — dashboard staff klinik
+│   ├── ops-console/       # React SPA (Vite) — Platform Admin, lintas tenant
 │   └── api/                # NestJS — backend tunggal + Prisma
 ├── packages/
 │   └── shared-types/       # Enum & DTO dipakai lintas app
@@ -37,6 +38,10 @@ Status: bukan lagi skeleton — `apps/api` punya Prisma schema lengkap (~30 tabe
 - **`/registrasi-walkin`** — wired ke `POST /patients/guest`
 - **`/profil-klinik`** — wired ke `GET`/`PATCH /clinics/me`; lihat/edit data klinik, edit cuma untuk role `CLINIC_ADMIN` (ditegakkan di server, bukan cuma disembunyikan di UI)
 - `/dashboard`, `/jadwal-antrean`, `/checkin`, `/rekam-medis`, `/konsultasi`, `/master-tarif`, `/farmasi`, `/kasir`, `/langganan` — UI sudah jadi, **datanya masih dummy**, belum wired ke API
+
+**`apps/ops-console`** (aktor Platform Admin, tim internal SIM-Klinik — bukan staf klinik):
+- `/login` — manggil `POST /auth/login` beneran, khusus akun `userType: PLATFORM_ADMIN`
+- `/clinics` — satu-satunya halaman: tabel semua klinik lintas tenant (`GET /platform-admin/clinics`) + dropdown ubah status Aktif/Nonaktif/Suspended (`PATCH /platform-admin/clinics/:id/status`)
 
 ## Setup pertama kali
 
@@ -95,6 +100,7 @@ Setelah `pnpm db:seed`, akun berikut bisa dipakai login langsung tanpa perlu daf
 | `perawat@kliniksehatjaya.test` | NURSE | `clinic-console` |
 | `admin.klinik@kliniksehatjaya.test` | ADMIN | `clinic-console` |
 | `pasien@contoh.test` | — | `patient-portal` |
+| `ops@simklinik.internal` | Platform Admin | `ops-console` |
 
 Seed idempotent (aman dijalankan ulang kapan saja, tidak bikin duplikat).
 
@@ -103,6 +109,7 @@ Setelah `pnpm dev` jalan:
 - Public site (Next.js): http://localhost:3000
 - Patient portal: http://localhost:3002
 - Clinic console: http://localhost:3003
+- Ops console: http://localhost:3004
 
 ## Perintah database yang sering dipakai
 

@@ -8,6 +8,9 @@ import {
   Clock,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
+import DokterDashboardPage from './DokterDashboardPage';
+import FarmasiKasirDashboardPage from './FarmasiKasirDashboardPage';
+import AdminDashboardPage from './AdminDashboardPage';
 
 const INK = '#16302B';
 const ACCENT = '#2F6F62';
@@ -47,7 +50,20 @@ const queueSnapshot = [
 ];
 
 export default function DashboardPage() {
-  const { username } = useAuth();
+  const { username, role } = useAuth();
+
+  // Dokter, staf Farmasi/Kasir (role `perawat`), dan Admin front-desk (role `admin`) masing-
+  // masing punya dashboard sendiri yang lebih relevan ke kerjaannya, bukan KPI klinik umum di
+  // bawah ini yang murni CLINIC_ADMIN.
+  if (role === 'dokter') {
+    return <DokterDashboardPage />;
+  }
+  if (role === 'perawat') {
+    return <FarmasiKasirDashboardPage />;
+  }
+  if (role === 'admin') {
+    return <AdminDashboardPage />;
+  }
 
   return (
     <div style={{ fontFamily: "'Poppins', sans-serif" }}>

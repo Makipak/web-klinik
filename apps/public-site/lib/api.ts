@@ -21,3 +21,10 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   if (!res.ok) throw new ApiError(extractMessage(data));
   return data as T;
 }
+
+export async function apiGet<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(extractMessage(data));
+  return data as T;
+}

@@ -6,22 +6,35 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 // pola sama seperti apps/patient-portal/src/auth/AuthContext.tsx. Konsekuensinya: refresh
 // halaman browser akan logout, belum ada silent-refresh via refresh token.
 
-// Token role default hasil migrasi RBAC (Role.name di apps/api/prisma/schema.prisma,
-// bukan enum tetap lagi — lihat technical design doc §3.10): DOCTOR | NURSE | ADMIN | CLINIC_ADMIN
-type AppRole = 'admin' | 'dokter' | 'perawat' | 'clinic-admin';
+export type AppRole = 'admin' | 'dokter' | 'perawat' | 'clinic-admin';
 
-const STAFF_ROLE_TO_APP_ROLE: Record<string, AppRole> = {
+// PENTING: dipetakan dari `staffProfile.roleKind` (RoleKind enum di backend), BUKAN dari
+// `staffProfile.role` (nama Role — bebas per klinik, lihat catatan RoleKind di schema.prisma).
+// Sempat salah asumsi nama Role klinik manapun bakal persis "DOCTOR"/"NURSE"/"ADMIN"/
+// "CLINIC_ADMIN" — itu cuma kebetulan benar buat data seed demo; klinik yang daftar sendiri
+// bisa kasih nama Role apa saja ("Doktor", "Kasir Depan", dst), jadi personalisasi
+// dashboard/sidebar HARUS lewat field yang independen dari nama bebas itu.
+const ROLE_KIND_TO_APP_ROLE: Record<string, AppRole> = {
   DOCTOR: 'dokter',
-  NURSE: 'perawat',
+  FARMASI_KASIR: 'perawat',
   ADMIN: 'admin',
   CLINIC_ADMIN: 'clinic-admin',
+  // CUSTOM: sengaja tidak dipetakan — role tetap null, staff dengan Role "kind" CUSTOM lihat
+  // nav yang tidak dibatasi per-role (cuma tunduk ke requiredPermission) + dashboard KPI umum.
 };
 
 interface LoginResponse {
   accessToken: string;
   user: {
     email: string;
-    staffProfile: { id: string; tenantId: string; role: string; permissions: string[]; isSuperAdminTenant: boolean } | null;
+    staffProfile: {
+      id: string;
+      tenantId: string;
+      role: string;
+      roleKind: string;
+      permissions: string[];
+      isSuperAdminTenant: boolean;
+    } | null;
   };
 }
 
@@ -68,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     setAccessToken(token);
-    setRole(STAFF_ROLE_TO_APP_ROLE[user.staffProfile.role] ?? null);
+    setRole(ROLE_KIND_TO_APP_ROLE[user.staffProfile.roleKind] ?? null);
     setUsername(user.email.split('@')[0]);
     setPermissions(user.staffProfile.permissions);
     setIsSuperAdminTenant(user.staffProfile.isSuperAdminTenant);

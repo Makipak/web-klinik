@@ -48,6 +48,7 @@ export class ClinicsService {
             tenantId: clinic.id,
             name: 'CLINIC_ADMIN',
             description: 'Admin klinik — dibuat otomatis saat registrasi',
+            kind: 'CLINIC_ADMIN',
             rolePermissions: { create: allPermissions.map((p) => ({ permissionId: p.id })) },
           },
         });

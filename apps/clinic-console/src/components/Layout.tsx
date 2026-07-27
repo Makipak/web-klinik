@@ -16,8 +16,10 @@ import {
   Shield,
   UserRound,
   KeyRound,
+  Users,
+  CalendarDays,
 } from 'lucide-react';
-import { useAuth } from '../auth/AuthContext';
+import { useAuth, type AppRole } from '../auth/AuthContext';
 
 import logoImg from '../assets/images/Logo.png';
 
@@ -32,7 +34,13 @@ const BORDER = '#E5E9E7';
 export const SIDEBAR_WIDTH_EXPANDED = 272;
 export const SIDEBAR_WIDTH_COLLAPSED = 76;
 
-type SidebarItem = { label: string; href: string };
+type SidebarItem = {
+  label: string;
+  href: string;
+  /// Kalau diisi, item ini cuma tampil buat role ini. Tanpa isi = tampil ke semua role
+  /// (masih tunduk ke requiredPermission di level group kalau ada).
+  roles?: AppRole[];
+};
 type SidebarGroup = {
   label: string;
   href?: string;
@@ -41,13 +49,28 @@ type SidebarGroup = {
   /// Kalau diisi, group ini cuma tampil buat staff yang punya permission ini
   /// (atau isSuperAdminTenant) — lihat useAuth().hasPermission di Layout() di bawah.
   requiredPermission?: string;
+  /// Kalau diisi, group ini cuma tampil buat role ini — dipakai buat membatasi tiap role staff
+  /// ke menu kerjanya sendiri: dokter (Rekam Medis, Konsultasi), Farmasi/Kasir (token role
+  /// `perawat`) ke (Farmasi, Kasir & Billing), Admin front-desk (token role `admin`) ke
+  /// (Daftar Periksa, Jadwal Dokter read-only, + Rekam Medis buat lihat riwayat pasien saat
+  /// registrasi/check-in). Menu "penuh" (Master Tarif, Laporan, Info, Dokter & Jadwal CRUD,
+  /// Kelola Staff, Manajemen Akses) tetap eksklusif CLINIC_ADMIN.
+  roles?: AppRole[];
 };
+
+// Cuma CLINIC_ADMIN — role `admin` (front-desk) sengaja TIDAK ikut di sini lagi: dulu admin
+// dianggap "administratif umum" (lihat komentar lama), sekarang scope-nya dipersempit ke
+// tugas pendaftaran/panggil-antrean/check-in saja (lihat ADMIN_FRONTDESK_ROLES di bawah).
+const CLINIC_ADMIN_ONLY: AppRole[] = ['clinic-admin'];
+const ADMIN_FRONTDESK_ROLES: AppRole[] = ['clinic-admin', 'admin'];
+const FARMASI_KASIR_ROLES: AppRole[] = ['clinic-admin', 'perawat'];
 
 const sidebarGroups: SidebarGroup[] = [
   { label: 'Beranda', href: '/dashboard', icon: Home },
   {
     label: 'Daftar Periksa',
     icon: ClipboardList,
+    roles: ADMIN_FRONTDESK_ROLES,
     items: [
       { label: 'Registrasi Walk-In', href: '/registrasi-walkin' },
       { label: 'Jadwal & Antrean', href: '/jadwal-antrean' },
@@ -55,21 +78,37 @@ const sidebarGroups: SidebarGroup[] = [
     ],
   },
   {
+    label: 'Jadwal Dokter',
+    icon: CalendarDays,
+    // View-only (dari GET /doctors + GET /doctors/:id/schedules, terbuka buat staf manapun) —
+    // dibedain dari "Dokter & Jadwal" di bawah yang CRUD penuh & permission-gated. CLINIC_ADMIN
+    // sengaja tidak diikutkan di sini biar tidak duplikat nav dengan "Dokter & Jadwal" miliknya.
+    roles: ['admin'],
+    items: [{ label: 'Jadwal Praktik Dokter', href: '/jadwal-dokter' }],
+  },
+  {
     label: 'Rekam Medis',
     icon: FileText,
+    // Admin front-desk (`admin`) sengaja diikutkan — perlu lihat riwayat pasien saat
+    // registrasi/check-in. Bukan kerjaan Farmasi/Kasir (`perawat`).
+    roles: ['clinic-admin', 'dokter', 'admin'],
     items: [{ label: 'Rekam Medis Pasien', href: '/rekam-medis' }],
   },
   {
     label: 'Konsultasi & Tindakan',
     icon: Stethoscope,
+    // Sama alasannya seperti Rekam Medis di atas.
+    roles: ['clinic-admin', 'dokter'],
     items: [
       { label: 'Input Konsultasi', href: '/konsultasi' },
-      { label: 'Master Tarif', href: '/master-tarif' },
+      // Master Tarif = mengatur tarif layanan, eksklusif CLINIC_ADMIN.
+      { label: 'Master Tarif', href: '/master-tarif', roles: CLINIC_ADMIN_ONLY },
     ],
   },
   {
     label: 'Farmasi',
     icon: Pill,
+    roles: FARMASI_KASIR_ROLES,
     items: [{ label: 'Dispense & Stok Obat', href: '/farmasi' }],
   },
   {
@@ -81,12 +120,20 @@ const sidebarGroups: SidebarGroup[] = [
   {
     label: 'Kasir & Billing',
     icon: Wallet,
+    roles: FARMASI_KASIR_ROLES,
     items: [{ label: 'Kasir', href: '/kasir' }],
   },
   {
     label: 'Laporan',
     icon: BarChart3,
+    roles: CLINIC_ADMIN_ONLY,
     items: [{ label: 'Dashboard KPI', href: '/dashboard' }],
+  },
+  {
+    label: 'Kelola Staff',
+    icon: Users,
+    requiredPermission: 'staff:manage',
+    items: [{ label: 'Daftar Staf', href: '/staff' }],
   },
   {
     label: 'Manajemen Akses',
@@ -97,6 +144,7 @@ const sidebarGroups: SidebarGroup[] = [
   {
     label: 'Info',
     icon: Info,
+    roles: CLINIC_ADMIN_ONLY,
     items: [
       { label: 'Profil Klinik', href: '/profil-klinik' },
       { label: 'Langganan', href: '/langganan' },
@@ -209,7 +257,7 @@ function SidebarGroupItem({
 }
 
 export default function Layout() {
-  const { username, logout, hasPermission } = useAuth();
+  const { username, role, logout, hasPermission } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
@@ -220,7 +268,12 @@ export default function Layout() {
   };
 
   const width = collapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED;
-  const visibleGroups = sidebarGroups.filter((group) => !group.requiredPermission || hasPermission(group.requiredPermission));
+  const roleAllows = (roles?: AppRole[]) => !roles || (!!role && roles.includes(role));
+  const visibleGroups = sidebarGroups
+    .filter((group) => !group.requiredPermission || hasPermission(group.requiredPermission))
+    .filter((group) => roleAllows(group.roles))
+    .map((group) => (group.items ? { ...group, items: group.items.filter((item) => roleAllows(item.roles)) } : group))
+    .filter((group) => !group.items || group.items.length > 0);
 
   return (
     <div className="min-h-screen bg-[#F8FAF9]" style={{ fontFamily: "'Poppins', sans-serif" }}>

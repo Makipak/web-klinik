@@ -17,15 +17,29 @@ interface Permission {
   description: string | null;
 }
 
+type RoleKind = 'CLINIC_ADMIN' | 'DOCTOR' | 'FARMASI_KASIR' | 'ADMIN' | 'CUSTOM';
+
 interface Role {
   id: string;
   name: string;
   description: string | null;
+  kind: RoleKind;
   rolePermissions: { permission: Permission }[];
   _count: { staffProfiles: number };
 }
 
 const NEW_ROLE_ID = '__new__';
+
+// Dashboard/sidebar bawaan clinic-console mana yang dipakai staff dengan Role ini — LEPAS dari
+// nama Role (bebas) dan LEPAS dari checklist permission di bawah (itu tetap otorisasi
+// sesungguhnya). Lihat catatan RoleKind di apps/api/prisma/schema.prisma.
+const ROLE_KIND_OPTIONS: { value: RoleKind; label: string; hint: string }[] = [
+  { value: 'CUSTOM', label: 'Umum', hint: 'Tanpa dashboard/sidebar khusus — cuma tunduk ke permission di bawah' },
+  { value: 'DOCTOR', label: 'Dokter', hint: 'Dashboard & menu Rekam Medis, Konsultasi' },
+  { value: 'FARMASI_KASIR', label: 'Farmasi & Kasir', hint: 'Dashboard & menu Farmasi, Kasir & Billing' },
+  { value: 'ADMIN', label: 'Admin Pendaftaran', hint: 'Dashboard & menu Daftar Periksa, Jadwal Dokter' },
+  { value: 'CLINIC_ADMIN', label: 'Admin Klinik', hint: 'Dashboard KPI & akses menu penuh' },
+];
 
 export default function MasterRolePage() {
   const { accessToken, hasPermission } = useAuth();
@@ -170,6 +184,7 @@ function RoleEditor({
 }) {
   const [name, setName] = useState(role?.name ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
+  const [kind, setKind] = useState<RoleKind>(role?.kind ?? 'CUSTOM');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     new Set(role?.rolePermissions.map((rp) => rp.permission.id) ?? []),
   );
@@ -192,7 +207,7 @@ function RoleEditor({
     setSaveStatus('saving');
     setSaveError('');
     try {
-      const body = { name, description: description || undefined, permissionIds: Array.from(selectedIds) };
+      const body = { name, description: description || undefined, kind, permissionIds: Array.from(selectedIds) };
       const res = isNew
         ? await fetch(`${API_URL}/roles`, {
             method: 'POST',
@@ -254,6 +269,25 @@ function RoleEditor({
             style={{ borderColor: BORDER }}
           />
         </div>
+      </div>
+
+      <div>
+        <label className="mb-1.5 block text-xs font-semibold" style={{ color: INK }}>Dashboard & Menu Bawaan</label>
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as RoleKind)}
+          disabled={!canManage}
+          className="w-full sm:w-72 rounded-lg border px-3 py-2 text-sm outline-none disabled:opacity-60 bg-white"
+          style={{ borderColor: BORDER }}
+        >
+          {ROLE_KIND_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+        <p className="mt-1.5 text-xs" style={{ color: MUTED }}>
+          {ROLE_KIND_OPTIONS.find((opt) => opt.value === kind)?.hint} — tidak menggantikan checklist Permission di
+          bawah, cuma menentukan tampilan bawaan yang dilihat staff dengan Role ini.
+        </p>
       </div>
 
       <div>

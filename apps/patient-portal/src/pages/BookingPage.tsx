@@ -25,11 +25,15 @@ import { ACCENT, ACCENT_SOFT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from
 // dari Master Dokter clinic-console, lintas klinik, tanpa NIK), submit booking dari
 // POST /visits (bikin Visit sungguhan, muncul di Riwayat Kunjungan & Dashboard).
 //
-// "Keluhan" & nomor kartu BPJS/polis asuransi SENGAJA tidak ditanya di sini — Visit
-// belum punya field buat itu (keluhan ada di MedicalRecord, diisi dokter saat
-// konsultasi; nomor BPJS/asuransi diverifikasi manual staf saat check-in, lihat
-// technical design doc §4.2) — jadi kalau ditanya di sini datanya cuma percuma,
-// tidak akan tersimpan ke mana pun.
+// "Keluhan" SENGAJA tidak ditanya di sini — Visit belum punya field buat itu (keluhan ada
+// di MedicalRecord, diisi dokter saat konsultasi) — kalau ditanya di sini datanya cuma
+// percuma, tidak akan tersimpan ke mana pun.
+//
+// Nomor kartu BPJS/polis asuransi SEKARANG opsional bisa diisi di sini (beda dari
+// sebelumnya) — supaya staf tinggal KONFIRMASI pas check-in, bukan ngetik dari nol lagi
+// (nutup keluhan "kok isi ulang di tempat, kan sudah booking online"). Tetap WAJIB dicek
+// ulang staf terhadap kartu fisik saat check-in (lihat VisitsService.checkInVisit) — bukan
+// langsung dipercaya begitu saja.
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
@@ -260,6 +264,9 @@ export default function BookingPage() {
 
   // ---- konfirmasi ----
   const [payment, setPayment] = useState<PaymentMethod>('umum');
+  const [bpjsCardNumber, setBpjsCardNumber] = useState('');
+  const [insuranceProvider, setInsuranceProvider] = useState('');
+  const [policyNumber, setPolicyNumber] = useState('');
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'submitting' | 'error'>('idle');
   const [submitError, setSubmitError] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -295,15 +302,21 @@ export default function BookingPage() {
     setSubmitStatus('submitting');
     setSubmitError('');
     try {
+      const body: Record<string, unknown> = {
+        tenantId: selectedDoctor.tenantId,
+        doctorId: selectedDoctor.id,
+        visitDate: combineDateAndTime(appointmentDate, appointmentSchedule.startTime),
+        paymentType: PAYMENT_TYPE_MAP[payment],
+      };
+      if (payment === 'bpjs' && bpjsCardNumber.trim()) body.bpjsCardNumber = bpjsCardNumber.trim();
+      if (payment === 'asuransi' && insuranceProvider.trim() && policyNumber.trim()) {
+        body.insuranceProvider = insuranceProvider.trim();
+        body.policyNumber = policyNumber.trim();
+      }
       const res = await fetch(`${API_URL}/visits`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({
-          tenantId: selectedDoctor.tenantId,
-          doctorId: selectedDoctor.id,
-          visitDate: combineDateAndTime(appointmentDate, appointmentSchedule.startTime),
-          paymentType: PAYMENT_TYPE_MAP[payment],
-        }),
+        body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.message ?? 'Gagal membuat janji temu');
@@ -503,8 +516,46 @@ export default function BookingPage() {
                   </button>
                 ))}
               </div>
+              {payment === 'bpjs' && (
+                <div style={{ marginTop: '0.75rem' }}>
+                  <label style={smallLabelStyle}>Nomor Kartu BPJS (opsional)</label>
+                  <input
+                    type="text"
+                    value={bpjsCardNumber}
+                    onChange={(e) => setBpjsCardNumber(e.target.value)}
+                    placeholder="mis. 0001234567890"
+                    style={textInputStyle}
+                  />
+                </div>
+              )}
+              {payment === 'asuransi' && (
+                <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  <div>
+                    <label style={smallLabelStyle}>Penyedia Asuransi (opsional)</label>
+                    <input
+                      type="text"
+                      value={insuranceProvider}
+                      onChange={(e) => setInsuranceProvider(e.target.value)}
+                      placeholder="mis. Allianz"
+                      style={textInputStyle}
+                    />
+                  </div>
+                  <div>
+                    <label style={smallLabelStyle}>Nomor Polis (opsional)</label>
+                    <input
+                      type="text"
+                      value={policyNumber}
+                      onChange={(e) => setPolicyNumber(e.target.value)}
+                      placeholder="mis. POL-9988"
+                      style={textInputStyle}
+                    />
+                  </div>
+                </div>
+              )}
               <p style={{ fontSize: '0.75rem', color: MUTED, margin: '0.6rem 0 0' }}>
-                Nomor kartu BPJS/polis asuransi diverifikasi staf saat Anda check-in di klinik, bukan di sini.
+                {payment === 'umum'
+                  ? 'Metode pembayaran umum, tidak perlu data tambahan.'
+                  : 'Boleh dikosongkan kalau belum ingat — tetap dicek ulang staf terhadap kartu fisik saat Anda check-in di klinik.'}
               </p>
             </div>
 
@@ -598,6 +649,11 @@ const formCardStyle: React.CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: '1.1rem', border: `1px solid ${BORDER}`, borderRadius: 16, padding: '1.5rem', background: '#fff',
 };
 const labelTextStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem', fontWeight: 600, color: INK };
+const smallLabelStyle: React.CSSProperties = { display: 'block', fontSize: '0.75rem', fontWeight: 600, color: INK, marginBottom: '0.35rem' };
+const textInputStyle: React.CSSProperties = {
+  width: '100%', padding: '0.65rem 0.85rem', border: `1px solid ${BORDER}`, borderRadius: 8,
+  fontSize: '0.875rem', fontFamily: FONT_BODY, outline: 'none', boxSizing: 'border-box',
+};
 
 const paymentOptionsStyle: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', marginTop: '0.5rem' };
 const paymentOptionBaseStyle: React.CSSProperties = {

@@ -5,6 +5,7 @@
 export enum UserType {
   PATIENT = 'PATIENT',
   STAFF = 'STAFF',
+  PLATFORM_ADMIN = 'PLATFORM_ADMIN',
 }
 
 // StaffRole (dulu enum tetap DOCTOR/NURSE/ADMIN/CLINIC_ADMIN) sudah tidak ada lagi di

@@ -16,6 +16,8 @@ import LanggananPage from './pages/LanggananPage';
 import ProfilKlinikPage from './pages/ProfilKlinikPage';
 import DokterJadwalPage from './pages/DokterJadwalPage';
 import MasterRolePage from './pages/MasterRolePage';
+import StaffPage from './pages/StaffPage';
+import JadwalDokterPage from './pages/JadwalDokterPage';
 
 export default function App() {
   return (
@@ -43,6 +45,8 @@ export default function App() {
             <Route path="/profil-klinik" element={<ProfilKlinikPage />} />
             <Route path="/dokter" element={<DokterJadwalPage />} />
             <Route path="/master-role" element={<MasterRolePage />} />
+            <Route path="/staff" element={<StaffPage />} />
+            <Route path="/jadwal-dokter" element={<JadwalDokterPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

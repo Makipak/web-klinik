@@ -29,6 +29,7 @@ datasource db {
 enum UserType {
   PATIENT
   STAFF
+  PLATFORM_ADMIN
 }
 
 enum ClinicStatus {
@@ -55,7 +56,21 @@ model User {
 
   patientProfile PatientProfile?
   staffProfile   StaffProfile?
+  platformAdmin  PlatformAdmin?
   auditLogs      AuditLog[]
+}
+
+/// Actor platform-wide (tim internal SIM-Klinik), TIDAK terikat 1 tenantId — beda
+/// dari StaffProfile yang selalu tenant-scoped. Model terpisah (bukan reuse StaffProfile
+/// dengan tenantId nullable) sesuai keputusan technical design doc §8 poin 7 opsi B:
+/// isolasi penuh dari kode tenant-scoped, konsisten filosofi RLS defense-in-depth.
+model PlatformAdmin {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  fullName  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
 }
 
 model PatientProfile {
@@ -196,6 +211,10 @@ model Visit {
   visitDate        DateTime
   status           String      @default("scheduled") // scheduled, ongoing, completed, cancelled
   createdAt        DateTime    @default(now())
+  // Nomor antrian per dokter per hari — SENGAJA baru diisi pas status jadi "ongoing" (check-in
+  // walk-in ATAU booking online), bukan pas booking dibuat, supaya no-show gak bikin nomor
+  // bolong dan urutannya cerminan kedatangan fisik beneran. null = belum check-in.
+  queueNumber      Int?
 
   patientProfile PatientProfile     @relation(fields: [patientProfileId], references: [id])
   medicalRecord  MedicalRecord?
@@ -629,12 +648,29 @@ model Permission {
   rolePermissions RolePermission[]
 }
 
+// Dipakai FE (clinic-console) buat pilih dashboard/sidebar bawaan yang paling cocok buat Role
+// ini — TERPISAH dari Permission/RolePermission (itu tetap sumber kebenaran otorisasi
+// sesungguhnya) dan terpisah dari `Role.name` (bebas per klinik, jangan dipakai buat logic).
+// Ditambahkan karena awalnya FE sempat salah asumsi `Role.name` klinik manapun akan persis
+// "DOCTOR"/"NURSE"/"ADMIN"/"CLINIC_ADMIN" seperti token migrasi StaffRole lama — itu cuma
+// kebetulan benar buat data seed demo, klinik yang daftar sendiri (POST /clinics/register)
+// cuma dapat 1 Role (CLINIC_ADMIN) dan sisanya dibuat manual lewat Master Role dengan nama
+// bebas apa saja.
+enum RoleKind {
+  CLINIC_ADMIN
+  DOCTOR
+  FARMASI_KASIR
+  ADMIN
+  CUSTOM
+}
+
 // TENANT-SCOPED — role bisa dikustom per klinik (bukan fixed enum lagi)
 model Role {
-  id          String  @id @default(uuid())
+  id          String   @id @default(uuid())
   tenantId    String
   name        String // "Dokter", "Kasir", "Admin Gudang", atau nama custom klinik
   description String?
+  kind        RoleKind @default(CUSTOM)
 
   clinic          Clinic           @relation(fields: [tenantId], references: [id])
   rolePermissions RolePermission[]
