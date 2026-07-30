@@ -1,12 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Mail, Phone, Calendar, Lock, UserPlus, ArrowLeft } from 'lucide-react';
+import { User, Mail, Phone, Calendar, Lock, ArrowRight, Stethoscope, Check, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
-
-// Situs utama (marketing/direktori publik) — app terpisah, port 3000. Belum ada SSO lintas
-// app (lihat CLAUDE.md), jadi ini cuma navigasi biasa, bukan pertukaran sesi.
-const PUBLIC_SITE_URL = import.meta.env.VITE_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+// Ganti path & nama file ini sesuai foto yang ada di folder assets kamu
+import heroImage from '../../src/assets/images/register-hero.jpg';
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -17,6 +15,7 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -41,11 +40,105 @@ export default function RegisterPage() {
     }
   }
 
-  if (success) {
-    return (
-      <main style={mainStyle}>
-        <div style={{ ...cardStyle, textAlign: 'center' }}>
-          <span
+  return (
+    <main className="smk-register-shell" style={{ fontFamily: FONT_BODY }}>
+      <style>{`
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; }
+
+        .smk-register-shell {
+          display: flex;
+          width: 100%;
+          min-height: 100dvh;
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+        }
+
+        .smk-register-hero,
+        .smk-register-form-panel {
+          flex: 0 0 50%;
+          width: 50%;
+          min-height: 100dvh;
+        }
+
+        .smk-register-hero {
+          position: relative;
+          overflow: hidden;
+          margin: 0;
+          padding: 0;
+        }
+
+        .smk-register-hero img.smk-hero-photo {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center;
+          display: block;
+        }
+
+        .smk-register-hero-overlay {
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(180deg, rgba(15,64,74,0.88) 0%, rgba(19,93,102,0.80) 45%, rgba(12,52,60,0.92) 100%);
+        }
+
+        .smk-register-hero-content {
+          position: relative;
+          z-index: 1;
+          height: 100%;
+          min-height: 100dvh;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          padding: 3rem;
+        }
+
+        .smk-register-form-panel {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #FFFFFF;
+          padding: 2rem;
+          overflow-y: auto;
+        }
+
+        @media (max-width: 1024px) {
+          .smk-register-hero-content {
+            padding: 2.25rem;
+          }
+          .smk-register-form-panel {
+            padding: 1.75rem;
+          }
+        }
+
+        /* Below tablet width: hide the photo entirely, form takes the full screen */
+        @media (max-width: 768px) {
+          .smk-register-hero {
+            display: none;
+          }
+          .smk-register-form-panel {
+            flex: 1 1 100%;
+            width: 100%;
+            padding: 1.5rem;
+          }
+        }
+
+        @media (max-width: 400px) {
+          .smk-register-form-panel {
+            padding: 1.25rem;
+          }
+        }
+      `}</style>
+
+      {/* Left panel — brand / hero (hidden on mobile) */}
+      <div className="smk-register-hero">
+        <img className="smk-hero-photo" src={heroImage} alt="" />
+        <div className="smk-register-hero-overlay" />
+        <div className="smk-register-hero-content">
+          <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -77,15 +170,7 @@ export default function RegisterPage() {
 
   return (
     <main style={mainStyle}>
-      <div style={{ width: '100%', maxWidth: 400 }}>
-        <a
-          href={PUBLIC_SITE_URL}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem', color: MUTED, textDecoration: 'none', marginBottom: '1rem' }}
-        >
-          <ArrowLeft size={15} />
-          Kembali ke Beranda SIM Klinik
-        </a>
-        <div style={cardStyle}>
+      <div style={cardStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center', marginBottom: '1.75rem' }}>
           <img src="/images/Logo.png" alt="SIM Klinik" style={{ height: 36, width: 'auto', objectFit: 'contain' }} />
           <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: '1.125rem', color: INK }}>SIM Klinik</span>
@@ -98,66 +183,115 @@ export default function RegisterPage() {
           Lengkapi data di bawah untuk mendaftar sebagai pasien
         </p>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <label style={labelStyle}>
-            <span style={labelTextStyle}>
-              <User size={15} />
-              Nama lengkap
-            </span>
-            <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} required placeholder="Nama sesuai KTP" style={inputStyle} />
-          </label>
+              <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+                <label style={labelStyle}>
+                  <span style={labelTextStyle}>
+                    <User size={15} color={MUTED} />
+                    Nama lengkap
+                  </span>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                    placeholder="Nama sesuai KTP"
+                    style={inputStyle}
+                  />
+                </label>
 
-          <label style={labelStyle}>
-            <span style={labelTextStyle}>
-              <Mail size={15} />
-              Email
-            </span>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="nama@email.com" style={inputStyle} />
-          </label>
+                <label style={labelStyle}>
+                  <span style={labelTextStyle}>
+                    <Mail size={15} color={MUTED} />
+                    Email
+                  </span>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder="Email"
+                    style={inputStyle}
+                  />
+                </label>
 
-          <label style={labelStyle}>
-            <span style={labelTextStyle}>
-              <Phone size={15} />
-              No. HP
-            </span>
-            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required placeholder="08xxxxxxxxxx" style={inputStyle} />
-          </label>
+                <div style={{ display: 'flex', gap: '1rem' }}>
+                  <label style={{ ...labelStyle, flex: 1 }}>
+                    <span style={labelTextStyle}>
+                      <Phone size={15} color={MUTED} />
+                      No. HP
+                    </span>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      required
+                      placeholder="08xxxxxxxxxx"
+                      style={inputStyle}
+                    />
+                  </label>
 
-          <label style={labelStyle}>
-            <span style={labelTextStyle}>
-              <Calendar size={15} />
-              Tanggal lahir
-            </span>
-            <input type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} required style={inputStyle} />
-          </label>
+                  <label style={{ ...labelStyle, flex: 1 }}>
+                    <span style={labelTextStyle}>
+                      <Calendar size={15} color={MUTED} />
+                      Tgl lahir
+                    </span>
+                    <input
+                      type="date"
+                      value={dateOfBirth}
+                      onChange={(e) => setDateOfBirth(e.target.value)}
+                      required
+                      style={inputStyle}
+                    />
+                  </label>
+                </div>
 
-          <label style={labelStyle}>
-            <span style={labelTextStyle}>
-              <Lock size={15} />
-              Kata sandi
-            </span>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              placeholder="Minimal 8 karakter"
-              style={inputStyle}
-            />
-          </label>
+                <label style={labelStyle}>
+                  <span style={labelTextStyle}>
+                    <Lock size={15} color={MUTED} />
+                    Kata sandi
+                  </span>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      minLength={8}
+                      placeholder="Minimal 8 karakter"
+                      style={{ ...inputStyle, paddingRight: '2rem' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                      style={{
+                        position: 'absolute',
+                        right: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'none',
+                        border: 'none',
+                        padding: '0.25rem',
+                        cursor: 'pointer',
+                        color: MUTED,
+                      }}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </label>
 
-          {error && (
-            <p style={{ fontSize: '0.875rem', margin: 0, borderRadius: 8, padding: '0.6rem 0.75rem', background: '#FEF2F2', color: '#B91C1C' }}>
-              {error}
-            </p>
-          )}
+                {error && (
+                  <p style={{ fontSize: '0.875rem', margin: 0, borderRadius: 8, padding: '0.6rem 0.75rem', background: '#FEF2F2', color: '#B91C1C' }}>
+                    {error}
+                  </p>
+                )}
 
-          <button type="submit" disabled={submitting} style={buttonStyle}>
-            <UserPlus size={16} />
-            {submitting ? 'Memproses...' : 'Daftar'}
-          </button>
-        </form>
+                <button type="submit" disabled={submitting} style={{ ...buttonStyle, opacity: submitting ? 0.7 : 1 }}>
+                  {submitting ? 'Memproses...' : 'Daftar'}
+                </button>
+              </form>
 
         <p style={{ fontSize: '0.875rem', textAlign: 'center', color: MUTED, margin: '1.5rem 0 0' }}>
           Sudah punya akun?{' '}
@@ -165,37 +299,16 @@ export default function RegisterPage() {
             Masuk di sini
           </Link>
         </p>
-        </div>
       </div>
     </main>
   );
 }
 
-const mainStyle: React.CSSProperties = {
-  minHeight: '100vh',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  background: '#F3F8FB',
-  fontFamily: FONT_BODY,
-  padding: '1.5rem',
-};
-
-const cardStyle: React.CSSProperties = {
-  width: '100%',
-  maxWidth: 400,
-  background: '#fff',
-  border: `1px solid ${BORDER}`,
-  borderRadius: 16,
-  padding: '2.5rem',
-  boxShadow: '0 16px 40px -16px rgba(22,48,43,0.18)',
-};
-
 const labelStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.4rem',
-  fontSize: '0.875rem',
+  gap: '0.45rem',
+  fontSize: '0.8125rem',
   fontWeight: 600,
   color: INK,
 };
@@ -207,11 +320,15 @@ const labelTextStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  padding: '0.65rem 0.75rem',
-  border: `1px solid ${BORDER}`,
-  borderRadius: 8,
+  width: '100%',
+  padding: '0.7rem 0',
+  border: 'none',
+  borderBottom: `1.5px solid ${BORDER}`,
+  borderRadius: 0,
   fontSize: '0.9375rem',
   fontFamily: FONT_BODY,
+  background: 'transparent',
+  outline: 'none',
 };
 
 const buttonStyle: React.CSSProperties = {
@@ -219,7 +336,7 @@ const buttonStyle: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: '0.5rem',
-  padding: '0.75rem',
+  padding: '0.8rem',
   borderRadius: 8,
   border: 'none',
   background: ACCENT,
@@ -230,4 +347,5 @@ const buttonStyle: React.CSSProperties = {
   cursor: 'pointer',
   marginTop: '0.25rem',
   width: '100%',
+  transition: 'opacity 0.15s ease',
 };

@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Mail, Lock, LogIn, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Stethoscope, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
-
-// Situs utama (marketing/direktori publik) — app terpisah, port 3000. Belum ada SSO lintas
-// app (lihat CLAUDE.md), jadi ini cuma navigasi biasa, bukan pertukaran sesi.
-const PUBLIC_SITE_URL = import.meta.env.VITE_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+// Ganti path & nama file ini sesuai foto yang ada di folder assets kamu
+import heroImage from '../../src/assets/images/login-hero.jpg';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -14,6 +12,7 @@ export default function LoginPage() {
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,76 +42,105 @@ export default function LoginPage() {
         padding: '1.5rem',
       }}
     >
-      <div style={{ width: '100%', maxWidth: 400 }}>
-        <a
-          href={PUBLIC_SITE_URL}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.875rem', color: MUTED, textDecoration: 'none', marginBottom: '1rem' }}
-        >
-          <ArrowLeft size={15} />
-          Kembali ke Beranda SIM Klinik
-        </a>
-        <div
-          style={{
-            background: '#fff',
-            border: `1px solid ${BORDER}`,
-            borderRadius: 16,
-            padding: '2.5rem',
-            boxShadow: '0 16px 40px -16px rgba(22,48,43,0.18)',
-          }}
-        >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: 400,
+          background: '#fff',
+          border: `1px solid ${BORDER}`,
+          borderRadius: 16,
+          padding: '2.5rem',
+          boxShadow: '0 16px 40px -16px rgba(22,48,43,0.18)',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center', marginBottom: '1.75rem' }}>
           <img src="/images/Logo.png" alt="SIM Klinik" style={{ height: 36, width: 'auto', objectFit: 'contain' }} />
           <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: '1.125rem', color: INK }}>SIM Klinik</span>
         </div>
 
-        <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.375rem', fontWeight: 700, color: INK, margin: '0 0 0.4rem', textAlign: 'center' }}>
-          Masuk ke akun Anda
-        </h1>
-        <p style={{ color: MUTED, fontSize: '0.9rem', margin: '0 0 1.75rem', textAlign: 'center' }}>
-          Kelola booking, riwayat kunjungan, dan invoice kamu di sini.
-        </p>
+      {/* Right panel — form (only thing shown on mobile) */}
+      <div className="smk-login-form-panel">
+        <div style={{ width: '100%', maxWidth: 380 }}>
+          <span
+            style={{
+              display: 'block',
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              letterSpacing: '0.12em',
+              color: ACCENT,
+              marginBottom: '0.6rem',
+            }}
+          >
+            MASUK
+          </span>
+          <h2 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.75rem', fontWeight: 700, color: INK, margin: '0 0 0.5rem' }}>
+            Selamat datang kembali
+          </h2>
+          <p style={{ color: MUTED, fontSize: '0.9rem', margin: '0 0 2rem', lineHeight: 1.6 }}>
+            Masuk untuk mengelola booking, riwayat kunjungan, dan invoice kamu.
+          </p>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <label style={labelStyle}>
-            <span style={labelTextStyle}>
-              <Mail size={15} />
-              Email
-            </span>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              placeholder="nama@email.com"
-              style={inputStyle}
-            />
-          </label>
-          <label style={labelStyle}>
-            <span style={labelTextStyle}>
-              <Lock size={15} />
-              Kata sandi
-            </span>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              placeholder="••••••••"
-              style={inputStyle}
-            />
-          </label>
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <label style={labelStyle}>
+              <span style={labelTextStyle}>
+                <Mail size={15} color={MUTED} />
+                Email
+              </span>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                placeholder="Email"
+                style={inputStyle}
+              />
+            </label>
+            <label style={labelStyle}>
+              <span style={labelTextStyle}>
+                <Lock size={15} color={MUTED} />
+                Kata sandi
+              </span>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  placeholder="••••••••"
+                  style={{ ...inputStyle, width: '100%', paddingRight: '2rem' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'none',
+                    border: 'none',
+                    padding: '0.25rem',
+                    cursor: 'pointer',
+                    color: MUTED,
+                  }}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </label>
 
-          {error && (
-            <p style={{ fontSize: '0.875rem', margin: 0, borderRadius: 8, padding: '0.6rem 0.75rem', background: '#FEF2F2', color: '#B91C1C' }}>
-              {error}
-            </p>
-          )}
+            {error && (
+              <p style={{ fontSize: '0.875rem', margin: 0, borderRadius: 8, padding: '0.6rem 0.75rem', background: '#FEF2F2', color: '#B91C1C' }}>
+                {error}
+              </p>
+            )}
 
-          <button type="submit" disabled={submitting} style={buttonStyle}>
-            <LogIn size={16} />
-            {submitting ? 'Memproses...' : 'Masuk'}
-          </button>
-        </form>
+            <button type="submit" disabled={submitting} style={{ ...buttonStyle, opacity: submitting ? 0.7 : 1 }}>
+              {submitting ? 'Memproses...' : 'Masuk'}
+            </button>
+          </form>
 
         <p style={{ fontSize: '0.875rem', textAlign: 'center', color: MUTED, margin: '1.5rem 0 0' }}>
           Belum punya akun?{' '}
@@ -120,7 +148,6 @@ export default function LoginPage() {
             Daftar di sini
           </Link>
         </p>
-        </div>
       </div>
     </main>
   );
@@ -129,8 +156,8 @@ export default function LoginPage() {
 const labelStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.4rem',
-  fontSize: '0.875rem',
+  gap: '0.45rem',
+  fontSize: '0.8125rem',
   fontWeight: 600,
   color: INK,
 };
@@ -142,11 +169,14 @@ const labelTextStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  padding: '0.65rem 0.75rem',
-  border: `1px solid ${BORDER}`,
-  borderRadius: 8,
+  padding: '0.7rem 0',
+  border: 'none',
+  borderBottom: `1.5px solid ${BORDER}`,
+  borderRadius: 0,
   fontSize: '0.9375rem',
   fontFamily: FONT_BODY,
+  background: 'transparent',
+  outline: 'none',
 };
 
 const buttonStyle: React.CSSProperties = {
@@ -154,7 +184,7 @@ const buttonStyle: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   gap: '0.5rem',
-  padding: '0.75rem',
+  padding: '0.8rem',
   borderRadius: 8,
   border: 'none',
   background: ACCENT,
@@ -163,5 +193,6 @@ const buttonStyle: React.CSSProperties = {
   fontSize: '0.9375rem',
   fontFamily: FONT_BODY,
   cursor: 'pointer',
-  marginTop: '0.25rem',
+  marginTop: '0.5rem',
+  transition: 'opacity 0.15s ease',
 };

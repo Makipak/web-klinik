@@ -1,10 +1,11 @@
-import { Mail } from 'lucide-react';
+import { Mail, Phone } from 'lucide-react';
 
 const INK = '#1F2937';
 const MUTED = '#6B7280';
 const LABEL = '#9CA3AF';
 const WHATSAPP = '#25D366';
 const LINK_BLUE = '#2E8FE5';
+const ACCENT = '#39B1D1';
 
 function WhatsappIcon({ size = 20 }: { size?: number }) {
   return (
@@ -35,21 +36,43 @@ function LinkedinIcon({ size = 20 }: { size?: number }) {
 
 const columns = [
   {
-    title: 'DAFTAR PERIKSA',
+    title: 'MENU',
     links: [
-      { label: 'Pendaftaran Pasien Baru', href: '/pasien' },
+      { label: 'Beranda', href: '/' },
+      { label: 'Daftar Periksa', href: '/pasien' },
     ],
   },
   {
-    title: 'INFO',
-    links: [{ label: 'Tentang Kami', href: '/tentang' }],
+    title: 'ABOUT',
+    links: [
+      { label: 'Info', href: '/tentang' },
+      { label: 'Blog Klinik', href: '/blog' },
+    ],
   },
 ];
 
 export default function Footer() {
   return (
     <footer className="bg-white px-6 md:px-16 pt-14 pb-8">
-      <div className="max-w-7xl mx-auto grid grid-cols-2 gap-8">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[1.4fr_repeat(3,1fr)] gap-10">
+        {/* Brand block */}
+        <div>
+          <div className="w-16 h-16 rounded-xl flex items-center justify-center mb-4">
+            <img src="/images/Logo.png" alt="SIM Klinik" className="h-14 w-14 object-contain" />
+          </div>
+          <p className="text-xl font-bold mb-3" style={{ color: INK }}>SIM Klinik</p>
+          <p className="text-sm leading-relaxed mb-5" style={{ color: MUTED }}>
+            Platform digital untuk booking jadwal, riwayat kunjungan, dan layanan klinik dalam satu tempat.
+          </p>
+          <a
+            href="/partner"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg text-sm font-semibold text-white transition-opacity hover:opacity-90"
+            style={{ background: ACCENT }}
+          >
+            Join Klinik
+          </a>
+        </div>
+
         {columns.map((col) => (
           <div key={col.title}>
             <p className="text-xs font-semibold tracking-wide mb-4" style={{ color: LABEL }}>{col.title}</p>
@@ -67,8 +90,18 @@ export default function Footer() {
           <p className="text-xs font-semibold tracking-wide mb-4" style={{ color: LABEL }}>KONTAK</p>
           <ul className="space-y-3">
             <li>
+              <a href="tel:+6280000000000" className="text-[15px] hover:underline flex items-center gap-1.5" style={{ color: INK }}>
+                <Phone size={16} />Telp
+              </a>
+            </li>
+            <li>
               <a href="https://wa.me/6280000000000" target="_blank" rel="noopener noreferrer" className="text-[15px] font-semibold underline flex items-center gap-1.5" style={{ color: WHATSAPP }}>
                 <WhatsappIcon size={16} />WhatsApp
+              </a>
+            </li>
+            <li>
+              <a href="https://instagram.com/simklinik" target="_blank" rel="noopener noreferrer" className="text-[15px] underline flex items-center gap-1.5" style={{ color: LINK_BLUE }}>
+                <InstagramIcon size={16} />Instagram
               </a>
             </li>
             <li>
@@ -76,15 +109,12 @@ export default function Footer() {
                 <Mail size={16} />Email
               </a>
             </li>
+            <li>
+              <a href="https://linkedin.com/company/simklinik" target="_blank" rel="noopener noreferrer" className="text-[15px] underline flex items-center gap-1.5" style={{ color: LINK_BLUE }}>
+                <LinkedinIcon size={16} />LinkedIn
+              </a>
+            </li>
           </ul>
-          <div className="flex items-center gap-3 mt-4">
-            <a href="https://instagram.com/simklinik" target="_blank" rel="noopener noreferrer" style={{ color: LINK_BLUE }} aria-label="Instagram">
-              <InstagramIcon size={20} />
-            </a>
-            <a href="https://linkedin.com/company/simklinik" target="_blank" rel="noopener noreferrer" style={{ color: LINK_BLUE }} aria-label="LinkedIn">
-              <LinkedinIcon size={20} />
-            </a>
-          </div>
         </div>
       </div>
 
