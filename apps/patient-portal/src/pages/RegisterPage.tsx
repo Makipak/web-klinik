@@ -4,7 +4,7 @@ import { User, Mail, Phone, Calendar, Lock, ArrowRight, Stethoscope, Check } fro
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
 // Ganti path & nama file ini sesuai foto yang ada di folder assets kamu
-import heroImage from '../../src/assets/images/login-hero.jpg';
+import heroImage from '../../src/assets/images/register-hero.jpg';
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -39,10 +39,104 @@ export default function RegisterPage() {
     }
   }
 
-  if (success) {
-    return (
-      <main style={mainStyle}>
-        <div style={{ ...cardStyle, textAlign: 'center' }}>
+  return (
+    <main className="smk-register-shell" style={{ fontFamily: FONT_BODY }}>
+      <style>{`
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; }
+
+        .smk-register-shell {
+          display: flex;
+          width: 100%;
+          min-height: 100dvh;
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+        }
+
+        .smk-register-hero,
+        .smk-register-form-panel {
+          flex: 0 0 50%;
+          width: 50%;
+          min-height: 100dvh;
+        }
+
+        .smk-register-hero {
+          position: relative;
+          overflow: hidden;
+          margin: 0;
+          padding: 0;
+        }
+
+        .smk-register-hero img {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center;
+          display: block;
+        }
+
+        .smk-register-hero-overlay {
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(180deg, rgba(15,64,74,0.88) 0%, rgba(19,93,102,0.80) 45%, rgba(12,52,60,0.92) 100%);
+        }
+
+        .smk-register-hero-content {
+          position: relative;
+          z-index: 1;
+          height: 100%;
+          min-height: 100dvh;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          padding: 3rem;
+        }
+
+        .smk-register-form-panel {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #FFFFFF;
+          padding: 2rem;
+          overflow-y: auto;
+        }
+
+        @media (max-width: 1024px) {
+          .smk-register-hero-content {
+            padding: 2.25rem;
+          }
+          .smk-register-form-panel {
+            padding: 1.75rem;
+          }
+        }
+
+        /* Below tablet width: hide the photo entirely, form takes the full screen */
+        @media (max-width: 768px) {
+          .smk-register-hero {
+            display: none;
+          }
+          .smk-register-form-panel {
+            flex: 1 1 100%;
+            width: 100%;
+            padding: 1.5rem;
+          }
+        }
+
+        @media (max-width: 400px) {
+          .smk-register-form-panel {
+            padding: 1.25rem;
+          }
+        }
+      `}</style>
+
+      {/* Left panel — brand / hero (hidden on mobile) */}
+      <div className="smk-register-hero">
+        <img src={heroImage} alt="" />
+        <div className="smk-register-hero-overlay" />
+        <div className="smk-register-hero-content">
           <div
             style={{
               position: 'relative',
@@ -133,7 +227,7 @@ export default function RegisterPage() {
         <div style={{ width: '100%', maxWidth: 400 }}>
           {success ? (
             <div>
-              <span
+              <div
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -283,26 +377,6 @@ export default function RegisterPage() {
     </main>
   );
 }
-
-const mainStyle: React.CSSProperties = {
-  minHeight: '100vh',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  background: '#F3F8FB',
-  fontFamily: FONT_BODY,
-  padding: '1.5rem',
-};
-
-const cardStyle: React.CSSProperties = {
-  width: '100%',
-  maxWidth: 400,
-  background: '#fff',
-  border: `1px solid ${BORDER}`,
-  borderRadius: 16,
-  padding: '2.5rem',
-  boxShadow: '0 16px 40px -16px rgba(22,48,43,0.18)',
-};
 
 const labelStyle: React.CSSProperties = {
   display: 'flex',
