@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Mail, Phone, Calendar, Lock, ArrowRight, Stethoscope, Check, Eye, EyeOff } from 'lucide-react';
+import { User, Mail, Phone, Calendar, Lock, ArrowRight, Stethoscope, Check } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
+// Ganti path & nama file ini sesuai foto yang ada di folder assets kamu
+import heroImage from '../../src/assets/images/login-hero.jpg';
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -13,7 +15,6 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -44,48 +45,140 @@ export default function RegisterPage() {
         <div style={{ ...cardStyle, textAlign: 'center' }}>
           <div
             style={{
-              display: 'inline-flex',
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
-              width: 56,
-              height: 56,
-              borderRadius: '50%',
-              background: '#EAF7F1',
-              color: '#0E9C93',
-              fontSize: '1.5rem',
-              margin: '0 auto 1.25rem',
+              gap: '0.6rem',
+              margin: 0,
+              padding: 0,
             }}
           >
-            ✓
+            <img
+              src="/images/Logo.png"
+              alt="SIM Klinik"
+              style={{
+                position: 'static',
+                display: 'block',
+                height: 34,
+                width: 34,
+                minWidth: 34,
+                maxWidth: 34,
+                objectFit: 'contain',
+                flexShrink: 0,
+                margin: 0,
+                top: 'auto',
+                left: 'auto',
+                filter: 'brightness(0) invert(1)',
+              }}
+            />
+            <span
+              style={{
+                display: 'block',
+                fontFamily: FONT_DISPLAY,
+                fontWeight: 700,
+                fontSize: '1.0625rem',
+                lineHeight: 1,
+                color: '#fff',
+                margin: 0,
+              }}
+            >
+              SIM Klinik
+            </span>
           </div>
-          <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.375rem', fontWeight: 700, color: INK, margin: '0 0 0.6rem' }}>
-            Registrasi berhasil
-          </h1>
-          <p style={{ color: MUTED, fontSize: '0.9rem', margin: '0 0 1.75rem', lineHeight: 1.6 }}>
-            Akun kamu sudah dibuat. Silakan masuk untuk mulai booking dan lihat riwayat kunjungan.
-          </p>
-          <button type="button" onClick={() => navigate('/login')} style={buttonStyle}>
-            Masuk sekarang
-          </button>
-        </div>
-      </main>
-    );
-  }
 
-  return (
-    <main style={mainStyle}>
-      <div style={cardStyle}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center', marginBottom: '1.75rem' }}>
-          <img src="/images/Logo.png" alt="SIM Klinik" style={{ height: 36, width: 'auto', objectFit: 'contain' }} />
-          <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: '1.125rem', color: INK }}>SIM Klinik</span>
+          <div>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.35rem 0.75rem',
+                borderRadius: 999,
+                border: '1px solid rgba(255,255,255,0.35)',
+                color: 'rgba(255,255,255,0.9)',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                letterSpacing: '0.04em',
+                marginBottom: '1.25rem',
+              }}
+            >
+              <Stethoscope size={14} />
+              PORTAL PASIEN
+            </div>
+            <h1
+              style={{
+                fontFamily: FONT_DISPLAY,
+                fontWeight: 700,
+                fontSize: 'clamp(2.25rem, 4vw, 3rem)',
+                lineHeight: 1.08,
+                color: '#fff',
+                margin: '0 0 1rem',
+                letterSpacing: '-0.01em',
+              }}
+            >
+              Satu akun untuk
+              <br />
+              semua kebutuhan klinik.
+            </h1>
+            <p style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.95rem', lineHeight: 1.6, maxWidth: 360, margin: 0 }}>
+              Daftar sekali, lalu booking jadwal, lihat riwayat kunjungan, dan invoice kapan saja.
+            </p>
+          </div>
         </div>
+      </div>
 
-        <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.375rem', fontWeight: 700, color: INK, margin: '0 0 0.4rem', textAlign: 'center' }}>
-          Buat akun baru
-        </h1>
-        <p style={{ color: MUTED, fontSize: '0.9rem', margin: '0 0 1.75rem', textAlign: 'center' }}>
-          Lengkapi data di bawah untuk mendaftar sebagai pasien
-        </p>
+      {/* Right panel — form (only thing shown on mobile) */}
+      <div className="smk-register-form-panel">
+        <div style={{ width: '100%', maxWidth: 400 }}>
+          {success ? (
+            <div>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 52,
+                  height: 52,
+                  borderRadius: '50%',
+                  background: '#EAF7F1',
+                  color: '#0E9C93',
+                  margin: '0 auto 1.25rem',
+                }}
+              >
+                <Check size={24} strokeWidth={2.5} />
+              </div>
+              <h2 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.75rem', fontWeight: 700, color: INK, margin: '0 0 0.5rem' }}>
+                Registrasi berhasil
+              </h2>
+              <p style={{ color: MUTED, fontSize: '0.9rem', margin: '0 0 2rem', lineHeight: 1.6 }}>
+                Akun kamu sudah dibuat. Silakan masuk untuk mulai booking dan lihat riwayat kunjungan.
+              </p>
+              <button type="button" onClick={() => navigate('/login')} style={buttonStyle}>
+                Masuk sekarang
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          ) : (
+            <div>
+              <span
+                style={{
+                  display: 'block',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  letterSpacing: '0.12em',
+                  color: ACCENT,
+                  marginBottom: '0.6rem',
+                }}
+              >
+                DAFTAR
+              </span>
+              <h2 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.75rem', fontWeight: 700, color: INK, margin: '0 0 0.5rem' }}>
+                Buat akun baru
+              </h2>
+              <p style={{ color: MUTED, fontSize: '0.9rem', margin: '0 0 2rem', lineHeight: 1.6 }}>
+                Lengkapi data di bawah untuk mendaftar sebagai pasien.
+              </p>
 
               <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
                 <label style={labelStyle}>
@@ -113,7 +206,7 @@ export default function RegisterPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
-                    placeholder="Email"
+                    placeholder="nama@email.com"
                     style={inputStyle}
                   />
                 </label>
@@ -154,36 +247,15 @@ export default function RegisterPage() {
                     <Lock size={15} color={MUTED} />
                     Kata sandi
                   </span>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                      minLength={8}
-                      placeholder="Minimal 8 karakter"
-                      style={{ ...inputStyle, paddingRight: '2rem' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                      style={{
-                        position: 'absolute',
-                        right: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        background: 'none',
-                        border: 'none',
-                        padding: '0.25rem',
-                        cursor: 'pointer',
-                        color: MUTED,
-                      }}
-                    >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
-                  </div>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    placeholder="Minimal 8 karakter"
+                    style={inputStyle}
+                  />
                 </label>
 
                 {error && (
@@ -194,15 +266,19 @@ export default function RegisterPage() {
 
                 <button type="submit" disabled={submitting} style={{ ...buttonStyle, opacity: submitting ? 0.7 : 1 }}>
                   {submitting ? 'Memproses...' : 'Daftar'}
+                  {!submitting && <ArrowRight size={16} />}
                 </button>
               </form>
 
-        <p style={{ fontSize: '0.875rem', textAlign: 'center', color: MUTED, margin: '1.5rem 0 0' }}>
-          Sudah punya akun?{' '}
-          <Link to="/login" style={{ fontWeight: 600, color: ACCENT, textDecoration: 'none' }}>
-            Masuk di sini
-          </Link>
-        </p>
+              <p style={{ fontSize: '0.875rem', color: MUTED, margin: '1.75rem 0 0' }}>
+                Sudah punya akun?{' '}
+                <Link to="/login" style={{ fontWeight: 600, color: ACCENT, textDecoration: 'none' }}>
+                  Masuk di sini
+                </Link>
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </main>
   );

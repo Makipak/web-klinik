@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Mail, Lock, ArrowRight, Stethoscope, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Stethoscope } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT, BORDER, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
 // Ganti path & nama file ini sesuai foto yang ada di folder assets kamu
@@ -12,7 +12,6 @@ export default function LoginPage() {
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,32 +30,186 @@ export default function LoginPage() {
   }
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#F3F8FB',
-        fontFamily: FONT_BODY,
-        padding: '1.5rem',
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 400,
-          background: '#fff',
-          border: `1px solid ${BORDER}`,
-          borderRadius: 16,
-          padding: '2.5rem',
-          boxShadow: '0 16px 40px -16px rgba(22,48,43,0.18)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', justifyContent: 'center', marginBottom: '1.75rem' }}>
-          <img src="/images/Logo.png" alt="SIM Klinik" style={{ height: 36, width: 'auto', objectFit: 'contain' }} />
-          <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: '1.125rem', color: INK }}>SIM Klinik</span>
+    <main className="smk-login-shell" style={{ fontFamily: FONT_BODY }}>
+      <style>{`
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; }
+
+        .smk-login-shell {
+          display: flex;
+          width: 100%;
+          min-height: 100dvh;
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+        }
+
+        .smk-login-hero,
+        .smk-login-form-panel {
+          flex: 0 0 50%;
+          width: 50%;
+          min-height: 100dvh;
+        }
+
+        .smk-login-hero {
+          position: relative;
+          overflow: hidden;
+          margin: 0;
+          padding: 0;
+        }
+
+        .smk-login-hero img {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center;
+          display: block;
+        }
+
+        .smk-login-hero-overlay {
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(180deg, rgba(15,64,74,0.88) 0%, rgba(19,93,102,0.80) 45%, rgba(12,52,60,0.92) 100%);
+        }
+
+        .smk-login-hero-content {
+          position: relative;
+          z-index: 1;
+          height: 100%;
+          min-height: 100dvh;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          padding: 3rem;
+        }
+
+        .smk-login-form-panel {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #FFFFFF;
+          padding: 2rem;
+        }
+
+        @media (max-width: 1024px) {
+          .smk-login-hero-content {
+            padding: 2.25rem;
+          }
+          .smk-login-form-panel {
+            padding: 1.75rem;
+          }
+        }
+
+        /* Below tablet width: hide the photo entirely, form takes the full screen */
+        @media (max-width: 768px) {
+          .smk-login-hero {
+            display: none;
+          }
+          .smk-login-form-panel {
+            flex: 1 1 100%;
+            width: 100%;
+            padding: 1.5rem;
+          }
+        }
+
+        @media (max-width: 400px) {
+          .smk-login-form-panel {
+            padding: 1.25rem;
+          }
+        }
+      `}</style>
+
+      {/* Left panel — brand / hero (hidden on mobile) */}
+      <div className="smk-login-hero">
+        <img src={heroImage} alt="" />
+        <div className="smk-login-hero-overlay" />
+        <div className="smk-login-hero-content">
+          <div
+            style={{
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: '0.6rem',
+              margin: 0,
+              padding: 0,
+            }}
+          >
+            <img
+              src="/images/Logo.png"
+              alt="SIM Klinik"
+              style={{
+                position: 'static',
+                display: 'block',
+                height: 34,
+                width: 34,
+                minWidth: 34,
+                maxWidth: 34,
+                objectFit: 'contain',
+                flexShrink: 0,
+                margin: 0,
+                top: 'auto',
+                left: 'auto',
+                filter: 'brightness(0) invert(1)',
+              }}
+            />
+            <span
+              style={{
+                display: 'block',
+                fontFamily: FONT_DISPLAY,
+                fontWeight: 700,
+                fontSize: '1.0625rem',
+                lineHeight: 1,
+                color: '#fff',
+                margin: 0,
+              }}
+            >
+              SIM Klinik
+            </span>
+          </div>
+
+          <div>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.35rem 0.75rem',
+                borderRadius: 999,
+                border: '1px solid rgba(255,255,255,0.35)',
+                color: 'rgba(255,255,255,0.9)',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                letterSpacing: '0.04em',
+                marginBottom: '1.25rem',
+              }}
+            >
+              <Stethoscope size={14} />
+              PORTAL PASIEN
+            </div>
+            <h1
+              style={{
+                fontFamily: FONT_DISPLAY,
+                fontWeight: 700,
+                fontSize: 'clamp(2.25rem, 4vw, 3rem)',
+                lineHeight: 1.08,
+                color: '#fff',
+                margin: '0 0 1rem',
+                letterSpacing: '-0.01em',
+              }}
+            >
+              Kesehatan Anda,
+              <br />
+              satu langkah lebih dekat.
+            </h1>
+            <p style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.95rem', lineHeight: 1.6, maxWidth: 360, margin: 0 }}>
+              Pantau jadwal booking, riwayat kunjungan, dan invoice Anda kapan saja, di mana saja.
+            </p>
+          </div>
         </div>
+      </div>
 
       {/* Right panel — form (only thing shown on mobile) */}
       <div className="smk-login-form-panel">
@@ -91,7 +244,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                placeholder="Email"
+                placeholder="nama@email.com"
                 style={inputStyle}
               />
             </label>
@@ -100,35 +253,14 @@ export default function LoginPage() {
                 <Lock size={15} color={MUTED} />
                 Kata sandi
               </span>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  placeholder="••••••••"
-                  style={{ ...inputStyle, width: '100%', paddingRight: '2rem' }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                  style={{
-                    position: 'absolute',
-                    right: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: 'none',
-                    border: 'none',
-                    padding: '0.25rem',
-                    cursor: 'pointer',
-                    color: MUTED,
-                  }}
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                placeholder="••••••••"
+                style={inputStyle}
+              />
             </label>
 
             {error && (
@@ -139,15 +271,17 @@ export default function LoginPage() {
 
             <button type="submit" disabled={submitting} style={{ ...buttonStyle, opacity: submitting ? 0.7 : 1 }}>
               {submitting ? 'Memproses...' : 'Masuk'}
+              {!submitting && <ArrowRight size={16} />}
             </button>
           </form>
 
-        <p style={{ fontSize: '0.875rem', textAlign: 'center', color: MUTED, margin: '1.5rem 0 0' }}>
-          Belum punya akun?{' '}
-          <Link to="/register" style={{ fontWeight: 600, color: ACCENT, textDecoration: 'none' }}>
-            Daftar di sini
-          </Link>
-        </p>
+          <p style={{ fontSize: '0.875rem', color: MUTED, margin: '2rem 0 0' }}>
+            Belum punya akun?{' '}
+            <Link to="/register" style={{ fontWeight: 600, color: ACCENT, textDecoration: 'none' }}>
+              Daftar di sini
+            </Link>
+          </p>
+        </div>
         </div>
       </div>
       </div>
