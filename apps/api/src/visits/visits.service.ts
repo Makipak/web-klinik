@@ -1,10 +1,12 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { generateInvoiceForVisit } from '../billing/invoice-generator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CheckInVisitDto } from './dto/check-in-visit.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CreateGuestVisitDto } from './dto/create-guest-visit.dto';
 import { CreateWalkInVisitDto } from './dto/create-walkin-visit.dto';
+import { SubmitConsultationDto } from './dto/submit-consultation.dto';
 
 type ClaimFields = {
   bpjsCardNumber?: string;
@@ -443,6 +445,94 @@ export class VisitsService {
     }));
   }
 
+  /// Antrean konsultasi dokter hari ini (status "ongoing", dokter INI SAJA — staffProfileId dari
+  /// JWT di-lookup ke DoctorProfile, pola sama getDoctorTodaySummary) — dipakai KonsultasiPage.
+  /// Beda dari getDoctorTodaySummary (itu cuma angka rekap): di sini daftar pasien konkret yang
+  /// lagi nunggu, diurutkan nomor antrian, biar dokter panggil berurutan.
+  async listDoctorQueue(staffProfileId: string, tenantId: string) {
+    const doctor = await this.prisma.doctorProfile.findUnique({ where: { staffProfileId } });
+    if (!doctor || doctor.tenantId !== tenantId) {
+      throw new NotFoundException('Akun ini belum terhubung ke profil dokter manapun');
+    }
+
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(startOfDay);
+    endOfDay.setDate(endOfDay.getDate() + 1);
+
+    const visits = await this.prisma.visit.findMany({
+      where: { doctorId: doctor.id, tenantId, status: 'ongoing', visitDate: { gte: startOfDay, lt: endOfDay } },
+      include: { patientProfile: { select: { fullName: true, nik: true } } },
+      orderBy: { queueNumber: 'asc' },
+    });
+
+    return visits.map((v) => ({
+      id: v.id,
+      queueNumber: v.queueNumber,
+      paymentType: v.paymentType,
+      calledAt: v.calledAt,
+      patient: { fullName: v.patientProfile.fullName, nik: v.patientProfile.nik },
+    }));
+  }
+
+  /// Dokter klik "Panggil" (KonsultasiPage) — cuma nyetel timestamp, TIDAK mengubah `status`.
+  /// Guard identitas sama seperti submitConsultation/listDoctorQueue. Boleh dipanggil ulang
+  /// (mis. pasien belum masuk-masuk) — setiap klik nge-update `calledAt` ke waktu sekarang.
+  async callPatient(staffProfileId: string, tenantId: string, visitId: string) {
+    const doctor = await this.prisma.doctorProfile.findUnique({ where: { staffProfileId } });
+    if (!doctor || doctor.tenantId !== tenantId) {
+      throw new NotFoundException('Akun ini belum terhubung ke profil dokter manapun');
+    }
+    const visit = await this.prisma.visit.findUnique({ where: { id: visitId } });
+    if (!visit || visit.tenantId !== tenantId) {
+      throw new NotFoundException('Kunjungan tidak ditemukan di klinik ini');
+    }
+    if (visit.doctorId !== doctor.id) {
+      throw new ForbiddenException('Kunjungan ini bukan pasien Anda');
+    }
+    if (visit.status !== 'ongoing') {
+      throw new ConflictException('Kunjungan ini bukan sedang dalam antrean');
+    }
+    return this.prisma.visit.update({ where: { id: visitId }, data: { calledAt: new Date() } });
+  }
+
+  /// Antrean hari ini yang SUDAH punya nomor antrian (status "ongoing"/"completed") — beda dari
+  /// listCheckInQueue di atas (itu status "scheduled", BELUM punya nomor antrian). Dipakai
+  /// JadwalAntreanPage staf Admin — gabungan hasil walk-in (langsung "ongoing" saat registrasi)
+  /// dan booking online yang sudah di-check-in, diurutkan nomor antrian.
+  async listTodayQueue(tenantId: string) {
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const endOfDay = new Date(startOfDay);
+    endOfDay.setDate(endOfDay.getDate() + 1);
+
+    const visits = await this.prisma.visit.findMany({
+      where: {
+        tenantId,
+        status: { in: ['ongoing', 'completed'] },
+        queueNumber: { not: null },
+        visitDate: { gte: startOfDay, lt: endOfDay },
+      },
+      include: { patientProfile: { select: { fullName: true } } },
+      orderBy: { queueNumber: 'asc' },
+    });
+    if (visits.length === 0) return [];
+
+    const doctorIds = [...new Set(visits.map((v) => v.doctorId))];
+    const doctors = await this.prisma.doctorProfile.findMany({ where: { id: { in: doctorIds } } });
+    const doctorById = new Map(doctors.map((d) => [d.id, d]));
+
+    return visits.map((v) => ({
+      id: v.id,
+      queueNumber: v.queueNumber,
+      status: v.status,
+      calledAt: v.calledAt,
+      visitDate: v.visitDate,
+      patientName: v.patientProfile.fullName,
+      doctor: doctorById.has(v.doctorId) ? { id: doctorById.get(v.doctorId)!.id, fullName: doctorById.get(v.doctorId)!.fullName } : null,
+    }));
+  }
+
   /// Check-in: input manual nomor BPJS/asuransi (BELUM ada integrasi VClaim/SatuSehat, lihat
   /// catatan gap di CLAUDE.md) + ubah status Visit dari "scheduled" ke "ongoing". Field yang
   /// wajib tergantung Visit.paymentType yang SUDAH terkunci sejak booking (bukan dipilih ulang
@@ -463,6 +553,106 @@ export class VisitsService {
       const queueNumber = await this.nextQueueNumber(tx, visit.doctorId);
       return tx.visit.update({ where: { id: visitId }, data: { status: 'ongoing', queueNumber } });
     });
+  }
+
+  /// Dokter submit hasil konsultasi: bikin MedicalRecord, resep (kalau ada obat), lalu tutup
+  /// Visit (status -> "completed"). Guard identitas SAMA seperti getDoctorTodaySummary/
+  /// listDoctorQueue — bukan @RequirePermission, karena ini tindakan personal "dokter yang
+  /// sedang login menangani visit miliknya sendiri", bukan hak admin-config.
+  async submitConsultation(staffProfileId: string, tenantId: string, visitId: string, dto: SubmitConsultationDto) {
+    const doctor = await this.prisma.doctorProfile.findUnique({ where: { staffProfileId } });
+    if (!doctor || doctor.tenantId !== tenantId) {
+      throw new NotFoundException('Akun ini belum terhubung ke profil dokter manapun');
+    }
+
+    const visit = await this.prisma.visit.findUnique({ where: { id: visitId } });
+    if (!visit || visit.tenantId !== tenantId) {
+      throw new NotFoundException('Kunjungan tidak ditemukan di klinik ini');
+    }
+    if (visit.doctorId !== doctor.id) {
+      throw new ForbiddenException('Kunjungan ini bukan pasien Anda');
+    }
+    if (visit.status !== 'ongoing') {
+      throw new ConflictException('Kunjungan ini sudah diselesaikan atau belum berstatus sedang berlangsung');
+    }
+
+    // Validasi medicineId SEBELUM masuk transaction — gagal cepat (404) tanpa perlu rollback
+    // kalau ada obat nyasar/salah tenant.
+    if (dto.items && dto.items.length > 0) {
+      const medicineIds = [...new Set(dto.items.map((i) => i.medicineId))];
+      const medicines = await this.prisma.medicine.findMany({ where: { id: { in: medicineIds }, tenantId } });
+      if (medicines.length !== medicineIds.length) {
+        throw new NotFoundException('Salah satu obat yang dipilih tidak ditemukan di klinik ini');
+      }
+    }
+
+    // Sama alasannya kayak medicineId — validasi + ambil tarif (basePrice, atau override
+    // DoctorTariff kalau dokter ini punya harga khusus) SEBELUM masuk transaction.
+    let consultationCharge: { description: string; price: number } | null = null;
+    if (dto.consultationTypeId) {
+      const consultationType = await this.prisma.consultationType.findUnique({
+        where: { id: dto.consultationTypeId },
+      });
+      if (!consultationType || consultationType.tenantId !== tenantId) {
+        throw new NotFoundException('Jenis konsultasi tidak ditemukan di klinik ini');
+      }
+      const tariffOverride = await this.prisma.doctorTariff.findUnique({
+        where: { doctorId_consultationTypeId: { doctorId: doctor.id, consultationTypeId: consultationType.id } },
+      });
+      consultationCharge = {
+        description: consultationType.name,
+        price: Number(tariffOverride?.price ?? consultationType.basePrice),
+      };
+    }
+
+    const record = await this.prisma.$transaction(async (tx) => {
+      const record = await tx.medicalRecord.create({
+        data: {
+          tenantId,
+          visitId,
+          patientProfileId: visit.patientProfileId,
+          doctorId: doctor.id,
+          chiefComplaint: dto.chiefComplaint,
+          diagnosis: dto.diagnosis,
+          icd10Code: dto.icd10Code,
+          vitalSigns: dto.vitalSigns ? (dto.vitalSigns as unknown as Prisma.InputJsonValue) : undefined,
+        },
+      });
+
+      if (dto.items && dto.items.length > 0) {
+        await tx.prescription.create({
+          data: {
+            visitId,
+            doctorId: doctor.id,
+            items: { create: dto.items.map((i) => ({ medicineId: i.medicineId, dosage: i.dosage, quantity: i.quantity })) },
+          },
+        });
+      }
+
+      if (consultationCharge) {
+        await tx.visitTransaction.create({
+          data: {
+            tenantId,
+            visitId,
+            type: 'CONSULTATION',
+            refId: dto.consultationTypeId!,
+            description: consultationCharge.description,
+            price: consultationCharge.price,
+            performedBy: doctor.id,
+          },
+        });
+      }
+
+      await tx.visit.update({ where: { id: visitId }, data: { status: 'completed' } });
+
+      return record;
+    });
+
+    // Di luar transaction (butuh baca hasil commit) — no-op kalau masih ada resep PENDING,
+    // nunggu Farmasi dispense dulu (lihat billing/invoice-generator.ts).
+    await generateInvoiceForVisit(this.prisma, tenantId, visitId);
+
+    return record;
   }
 
   async cancelVisit(patientProfileId: string, visitId: string) {

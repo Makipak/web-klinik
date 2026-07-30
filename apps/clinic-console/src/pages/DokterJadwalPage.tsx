@@ -39,6 +39,15 @@ interface Doctor {
   isActive: boolean;
   specializationId: string;
   specialization: Specialization;
+  staffProfileId: string | null;
+  staffProfile: { id: string; fullName: string | null; user: { email: string | null } } | null;
+}
+
+interface StaffOption {
+  id: string;
+  fullName: string;
+  email: string | null;
+  role: { id: string; name: string; kind?: string };
 }
 
 interface DoctorSchedule {
@@ -54,6 +63,7 @@ interface DoctorSchedule {
 export default function DokterJadwalPage() {
   const { accessToken, hasPermission } = useAuth();
   const canManage = hasPermission('doctors:manage');
+  const canManageStaff = hasPermission('staff:manage');
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
   const [loading, setLoading] = useState(true);
@@ -61,20 +71,23 @@ export default function DokterJadwalPage() {
   const [poliList, setPoliList] = useState<Poli[]>([]);
   const [specializations, setSpecializations] = useState<Specialization[]>([]);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [staffList, setStaffList] = useState<StaffOption[]>([]);
 
   const loadAll = async () => {
     setLoading(true);
     setLoadError('');
     try {
-      const [poliRes, specRes, doctorRes] = await Promise.all([
+      const [poliRes, specRes, doctorRes, staffRes] = await Promise.all([
         fetch(`${API_URL}/poli`, { headers: authHeaders }),
         fetch(`${API_URL}/specializations`, { headers: authHeaders }),
         fetch(`${API_URL}/doctors`, { headers: authHeaders }),
+        canManageStaff ? fetch(`${API_URL}/staff`, { headers: authHeaders }) : Promise.resolve(null),
       ]);
       if (!poliRes.ok || !specRes.ok || !doctorRes.ok) throw new Error('Gagal memuat data');
       setPoliList(await poliRes.json());
       setSpecializations(await specRes.json());
       setDoctors(await doctorRes.json());
+      if (staffRes) setStaffList(staffRes.ok ? await staffRes.json() : []);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Gagal memuat data');
     } finally {
@@ -119,6 +132,8 @@ export default function DokterJadwalPage() {
         <DoctorSection
           doctors={doctors}
           specializations={specializations}
+          staffList={staffList}
+          canManageStaff={canManageStaff}
           authHeaders={authHeaders}
           canManage={canManage}
           onChanged={loadAll}
@@ -222,24 +237,22 @@ function SpecializationSection({
   canManage: boolean;
   onChanged: () => void;
 }) {
-  const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [status, setStatus] = useState<'idle' | 'saving' | 'error'>('idle');
   const [error, setError] = useState('');
 
   const handleAdd = async () => {
-    if (!code.trim() || !name.trim()) return;
+    if (!name.trim()) return;
     setStatus('saving');
     setError('');
     try {
       const res = await fetch(`${API_URL}/specializations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ code, name }),
+        body: JSON.stringify({ name }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.message ?? 'Gagal menambah spesialisasi');
-      setCode('');
       setName('');
       setStatus('idle');
       onChanged();
@@ -283,13 +296,6 @@ function SpecializationSection({
       {canManage && (
         <div className="px-6 py-4 border-t flex gap-2" style={{ borderColor: BORDER }}>
           <input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="Kode, mis. SP-002"
-            className="w-40 rounded-lg border px-3 py-2 text-sm outline-none"
-            style={{ borderColor: BORDER }}
-          />
-          <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nama spesialisasi, mis. Dokter Gigi"
@@ -298,7 +304,7 @@ function SpecializationSection({
           />
           <button
             onClick={handleAdd}
-            disabled={status === 'saving' || !code.trim() || !name.trim()}
+            disabled={status === 'saving' || !name.trim()}
             className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg text-white disabled:opacity-50 whitespace-nowrap"
             style={{ background: ACCENT }}
           >
@@ -306,6 +312,9 @@ function SpecializationSection({
             Tambah
           </button>
         </div>
+      )}
+      {canManage && !error && (
+        <p className="px-6 pb-4 text-xs" style={{ color: MUTED }}>Kode spesialisasi (SP-001, SP-002, dst.) dibuat otomatis.</p>
       )}
       {error && <p className="px-6 pb-4 text-xs font-medium text-[#C0392B]">{error}</p>}
     </div>
@@ -317,12 +326,16 @@ function SpecializationSection({
 function DoctorSection({
   doctors,
   specializations,
+  staffList,
+  canManageStaff,
   authHeaders,
   canManage,
   onChanged,
 }: {
   doctors: Doctor[];
   specializations: Specialization[];
+  staffList: StaffOption[];
+  canManageStaff: boolean;
   authHeaders: Record<string, string>;
   canManage: boolean;
   onChanged: () => void;
@@ -333,6 +346,35 @@ function DoctorSection({
   const [licenseNumber, setLicenseNumber] = useState('');
   const [status, setStatus] = useState<'idle' | 'saving' | 'error'>('idle');
   const [error, setError] = useState('');
+  const [linkingId, setLinkingId] = useState('');
+  const [linkError, setLinkError] = useState<Record<string, string>>({});
+
+  const doctorStaffOptions = staffList.filter((s) => s.role.kind === 'DOCTOR');
+  const linkedElsewhere = new Set(
+    doctors.filter((d) => d.staffProfileId).map((d) => d.staffProfileId as string),
+  );
+
+  const handleLinkStaff = async (doctor: Doctor, staffProfileId: string) => {
+    setLinkingId(doctor.id);
+    setLinkError((prev) => ({ ...prev, [doctor.id]: '' }));
+    try {
+      const res = await fetch(`${API_URL}/doctors/${doctor.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ staffProfileId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message ?? 'Gagal mengaitkan akun staf');
+      onChanged();
+    } catch (err) {
+      setLinkError((prev) => ({
+        ...prev,
+        [doctor.id]: err instanceof Error ? err.message : 'Gagal mengaitkan akun staf',
+      }));
+    } finally {
+      setLinkingId('');
+    }
+  };
 
   const canSubmit = specializationId && nik.trim().length >= 5 && fullName.trim() && licenseNumber.trim();
 
@@ -381,7 +423,7 @@ function DoctorSection({
       <table className="w-full text-sm">
         <thead>
           <tr style={{ background: '#F8FAF9' }}>
-            {['Nama', 'NIK', 'No. SIP', 'Spesialisasi', 'Status'].map((h) => (
+            {['Nama', 'NIK', 'No. SIP', 'Spesialisasi', 'Status', 'Akun Staf'].map((h) => (
               <th key={h} className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: MUTED }}>
                 {h}
               </th>
@@ -425,11 +467,40 @@ function DoctorSection({
                   </span>
                 )}
               </td>
+              <td className="px-6 py-3">
+                {canManageStaff ? (
+                  <div>
+                    <select
+                      value={doctor.staffProfileId ?? ''}
+                      disabled={linkingId === doctor.id}
+                      onChange={(e) => handleLinkStaff(doctor, e.target.value)}
+                      className="rounded-lg border px-2 py-1.5 text-xs outline-none disabled:opacity-50"
+                      style={{ borderColor: BORDER }}
+                    >
+                      <option value="">Belum ada akun</option>
+                      {doctorStaffOptions
+                        .filter((s) => s.id === doctor.staffProfileId || !linkedElsewhere.has(s.id))
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.fullName} ({s.email})
+                          </option>
+                        ))}
+                    </select>
+                    {linkError[doctor.id] && (
+                      <p className="text-xs font-medium mt-1 text-[#C0392B]">{linkError[doctor.id]}</p>
+                    )}
+                  </div>
+                ) : doctor.staffProfile ? (
+                  <span style={{ color: INK }}>{doctor.staffProfile.fullName} ({doctor.staffProfile.user.email})</span>
+                ) : (
+                  <span style={{ color: MUTED }}>Belum ada akun</span>
+                )}
+              </td>
             </tr>
           ))}
           {doctors.length === 0 && (
             <tr>
-              <td colSpan={5} className="px-6 py-4 text-sm" style={{ color: MUTED }}>
+              <td colSpan={6} className="px-6 py-4 text-sm" style={{ color: MUTED }}>
                 Belum ada dokter.
               </td>
             </tr>

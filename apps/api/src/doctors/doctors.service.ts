@@ -19,14 +19,36 @@ export class DoctorsService {
   }
 
   async createSpecialization(tenantId: string, dto: CreateSpecializationDto) {
-    try {
-      return await this.prisma.specialization.create({ data: { tenantId, ...dto } });
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        throw new ConflictException('Kode spesialisasi tersebut sudah dipakai');
+    // Auto-generate kode "SP-XXX" berikutnya kalau tidak diisi manual. Retry beberapa kali
+    // kalau kebentur race condition (dua admin nambah spesialisasi nyaris bersamaan) — jarang
+    // terjadi tapi lebih aman daripada gagal total.
+    const MAX_ATTEMPTS = 3;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const code = dto.code ?? (await this.generateNextSpecializationCode(tenantId));
+      try {
+        return await this.prisma.specialization.create({ data: { tenantId, name: dto.name, code } });
+      } catch (err) {
+        const isCodeConflict = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+        if (!isCodeConflict) throw err;
+        if (dto.code) throw new ConflictException('Kode spesialisasi tersebut sudah dipakai');
+        // code auto-generate ternyata sudah kepakai (race condition) — coba generate lagi.
       }
-      throw err;
     }
+    throw new ConflictException('Gagal membuat kode spesialisasi otomatis, coba lagi');
+  }
+
+  private async generateNextSpecializationCode(tenantId: string): Promise<string> {
+    const existing = await this.prisma.specialization.findMany({
+      where: { tenantId, code: { startsWith: 'SP-' } },
+      select: { code: true },
+    });
+    const maxNumber = existing.reduce((max, s) => {
+      const match = /^SP-(\d+)$/.exec(s.code);
+      const n = match ? parseInt(match[1], 10) : 0;
+      return n > max ? n : max;
+    }, 0);
+    const next = maxNumber + 1;
+    return `SP-${String(next).padStart(3, '0')}`;
   }
 
   async updateSpecialization(tenantId: string, id: string, dto: UpdateSpecializationDto) {
@@ -58,7 +80,7 @@ export class DoctorsService {
   listDoctors(tenantId: string) {
     return this.prisma.doctorProfile.findMany({
       where: { tenantId },
-      include: { specialization: true },
+      include: { specialization: true, staffProfile: { include: { user: { select: { email: true } } } } },
       orderBy: { fullName: 'asc' },
     });
   }
@@ -68,7 +90,7 @@ export class DoctorsService {
     try {
       return await this.prisma.doctorProfile.create({
         data: { tenantId, ...dto },
-        include: { specialization: true },
+        include: { specialization: true, staffProfile: { include: { user: { select: { email: true } } } } },
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -83,7 +105,42 @@ export class DoctorsService {
     if (dto.specializationId) {
       await this.assertSpecializationBelongsToTenant(tenantId, dto.specializationId);
     }
-    return this.prisma.doctorProfile.update({ where: { id }, data: dto, include: { specialization: true } });
+
+    const { staffProfileId, ...rest } = dto;
+    const data: Prisma.DoctorProfileUpdateInput = { ...rest };
+
+    if (staffProfileId !== undefined) {
+      data.staffProfile = staffProfileId === '' ? { disconnect: true } : { connect: await this.assertStaffAvailableForDoctor(tenantId, id, staffProfileId) };
+    }
+
+    try {
+      return await this.prisma.doctorProfile.update({
+        where: { id },
+        data,
+        include: { specialization: true, staffProfile: { include: { user: { select: { email: true } } } } },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('Akun staf tersebut sudah dikaitkan ke dokter lain');
+      }
+      throw err;
+    }
+  }
+
+  // Akun staf yang mau dikaitkan harus: ada, milik tenant yang sama, dan Role-nya berjenis
+  // DOCTOR (RoleKind) — mencegah admin salah kaitkan akun Farmasi/Kasir ke DoctorProfile.
+  private async assertStaffAvailableForDoctor(tenantId: string, doctorId: string, staffProfileId: string) {
+    const staff = await this.prisma.staffProfile.findUnique({
+      where: { id: staffProfileId },
+      include: { role: true },
+    });
+    if (!staff || staff.tenantId !== tenantId) {
+      throw new NotFoundException('Akun staf tidak ditemukan di klinik ini');
+    }
+    if (staff.role.kind !== 'DOCTOR') {
+      throw new ConflictException('Akun staf yang dipilih bukan akun dengan Role bertipe Dokter');
+    }
+    return { id: staffProfileId };
   }
 
   /// Dokter yang jadwal praktik di poliId ini HARI INI (dayOfWeek dihitung dari tanggal

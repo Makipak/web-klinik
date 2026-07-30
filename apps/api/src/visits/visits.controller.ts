@@ -6,6 +6,7 @@ import { CheckInVisitDto } from './dto/check-in-visit.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CreateGuestVisitDto } from './dto/create-guest-visit.dto';
 import { CreateWalkInVisitDto } from './dto/create-walkin-visit.dto';
+import { SubmitConsultationDto } from './dto/submit-consultation.dto';
 import { VisitsService } from './visits.service';
 
 /// Booking pasien (technical design doc §4.1/§4.2) — sebagian besar endpoint di sini buat
@@ -53,6 +54,28 @@ export class VisitsController {
     return this.visitsService.getTenantTodaySummary(user.tenantId);
   }
 
+  /// Antrean konsultasi milik DOKTER yang login (bukan lintas dokter seperti checkin-queue) —
+  /// dipakai KonsultasiPage.
+  @UseGuards(JwtAuthGuard)
+  @Get('doctor/queue')
+  doctorQueue(@CurrentUser() user: AuthenticatedUser) {
+    if (!user.tenantId || !user.staffProfileId) {
+      throw new ForbiddenException('Hanya staff klinik yang bisa mengakses antrean ini');
+    }
+    return this.visitsService.listDoctorQueue(user.staffProfileId, user.tenantId);
+  }
+
+  /// Dokter klik "Panggil" di KonsultasiPage — cuma nyetel Visit.calledAt, TIDAK mengubah
+  /// status. Guard identitas sama seperti doctorQueue/submitConsultation.
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/call')
+  callPatient(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    if (!user.tenantId || !user.staffProfileId) {
+      throw new ForbiddenException('Hanya dokter yang bisa memanggil pasien');
+    }
+    return this.visitsService.callPatient(user.staffProfileId, user.tenantId, id);
+  }
+
   /// Publik, tanpa auth — booking guest dari public-site /pasien (step 2 setelah
   /// POST /patients/guest). Lihat catatan keamanan di CreateGuestVisitDto.
   @Post('guest')
@@ -82,6 +105,17 @@ export class VisitsController {
     return this.visitsService.listCheckInQueue(user.tenantId);
   }
 
+  /// Antrean hari ini yang sudah punya nomor antrian (walk-in langsung "ongoing", atau booking
+  /// online yang sudah di-check-in) — dipakai JadwalAntreanPage staf Admin.
+  @UseGuards(JwtAuthGuard)
+  @Get('queue-today')
+  queueToday(@CurrentUser() user: AuthenticatedUser) {
+    if (!user.tenantId) {
+      throw new ForbiddenException('Hanya staff klinik yang bisa mengakses antrean hari ini');
+    }
+    return this.visitsService.listTodayQueue(user.tenantId);
+  }
+
   /// Verifikasi BPJS/asuransi manual + tandai booking sebagai sudah check-in (status "ongoing").
   @UseGuards(JwtAuthGuard)
   @Patch(':id/checkin')
@@ -90,6 +124,18 @@ export class VisitsController {
       throw new ForbiddenException('Hanya staff klinik yang bisa memproses check-in');
     }
     return this.visitsService.checkInVisit(user.tenantId, id, dto);
+  }
+
+  /// Dokter submit hasil konsultasi — bikin MedicalRecord (+ resep kalau ada obat), tutup Visit
+  /// jadi "completed". Guard identitas dokter (bukan @RequirePermission), lihat catatan di
+  /// VisitsService.submitConsultation.
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/consultation')
+  submitConsultation(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: SubmitConsultationDto) {
+    if (!user.tenantId || !user.staffProfileId) {
+      throw new ForbiddenException('Hanya dokter yang bisa submit konsultasi');
+    }
+    return this.visitsService.submitConsultation(user.staffProfileId, user.tenantId, id, dto);
   }
 
   @UseGuards(JwtAuthGuard)

@@ -81,6 +81,20 @@ model PatientProfile {
   nik         String?  @unique
   gender      String? // untuk demografi dashboard (BRD 4.6)
 
+  /// Golongan darah, self-reported lewat PATCH /patients/me — String? (bukan enum Prisma)
+  /// konsisten dengan `gender` di atas, validasi fixed-set (A+/A-/B+/B-/AB+/AB-/O+/O-) di DTO.
+  bloodType String?
+
+  /// Alamat tempat tinggal, self-reported lewat PATCH /patients/me.
+  address String?
+
+  /// NIK versi SELF-REPORTED pasien sendiri — SENGAJA terpisah dari `nik` di atas (yang cuma
+  /// diisi staf dari KTP fisik, lihat visits.service.ts updatePatientNik()). Sengaja TIDAK
+  /// @unique: ini klaim belum-diverifikasi, typo/duplikat tidak boleh blokir pasien lain
+  /// menyimpan profilnya (beda dari `nik` yang unique constraint-nya memang sinyal "kemungkinan
+  /// 2 identitas"). UI menampilkannya sebagai field terpisah berlabel "belum diverifikasi".
+  nikSelfReported String?
+
   user           User                  @relation(fields: [userId], references: [id])
   clinicRecords  PatientClinicRecord[]
   visits         Visit[]
@@ -215,6 +229,11 @@ model Visit {
   // walk-in ATAU booking online), bukan pas booking dibuat, supaya no-show gak bikin nomor
   // bolong dan urutannya cerminan kedatangan fisik beneran. null = belum check-in.
   queueNumber      Int?
+  // Kapan dokter klik "Panggil" (KonsultasiPage) — SENGAJA field terpisah dari `status`, bukan
+  // status baru ("dipanggil"), karena ini cuma sinyal UI "pasien ini sedang diminta masuk", tidak
+  // mengubah makna "ongoing" (pasien sudah check-in, ada di klinik). null = belum dipanggil. Boleh
+  // di-klik ulang (nge-update timestamp lagi) kalau perlu panggil ulang.
+  calledAt         DateTime?
 
   patientProfile PatientProfile     @relation(fields: [patientProfileId], references: [id])
   medicalRecord  MedicalRecord?
@@ -242,6 +261,18 @@ model FieldDefinition {
   order      Int     @default(0)
 
   @@unique([tenantId, entityType, fieldKey])
+}
+
+// GLOBAL — katalog kode diagnosis ICD-10, SAMA untuk semua tenant (dikelola platform, bukan
+// per-klinik). Dipakai buat autocomplete di form Konsultasi (cari by code atau name) — dokter
+// tetap bebas isi MedicalRecord.icd10Code dengan kode apa pun di luar katalog ini kalau perlu,
+// tabel ini murni bantuan pencarian, bukan constraint/FK.
+model Icd10Code {
+  id   String @id @default(uuid())
+  code String @unique
+  name String
+
+  @@index([name])
 }
 
 model MedicalRecord {

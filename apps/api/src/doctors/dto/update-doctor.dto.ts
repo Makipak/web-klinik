@@ -18,4 +18,9 @@ export class UpdateDoctorDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  // Kaitkan/lepaskan akun login (StaffProfile) ke dokter ini. String kosong '' = lepaskan.
+  @IsOptional()
+  @IsString()
+  staffProfileId?: string;
 }

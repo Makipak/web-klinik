@@ -24,6 +24,11 @@ const PERMISSIONS: { name: string; menuGroup: string; description: string }[] = 
     menuGroup: 'Kelola Staff',
     description: 'Tambah & lihat daftar staf klinik (buat akun dokter, farmasi/kasir, admin baru)',
   },
+  {
+    name: 'tariffs:manage',
+    menuGroup: 'Master Tarif',
+    description: 'Kelola tarif konsultasi (ConsultationType) yang dipakai dokter saat submit konsultasi',
+  },
 ];
 
 // Role default per tenant — hasil migrasi dari StaffRole enum lama (DOCTOR/NURSE/ADMIN/CLINIC_ADMIN,
@@ -46,6 +51,109 @@ const DEFAULT_ROLE_KIND: Record<string, 'CLINIC_ADMIN' | 'DOCTOR' | 'FARMASI_KAS
   NURSE: 'FARMASI_KASIR',
   ADMIN: 'ADMIN',
 };
+
+// GLOBAL — katalog kode ICD-10 buat autocomplete di form Konsultasi (lihat Icd10Controller).
+// Bukan daftar resmi WHO lengkap (14.000+ kode) — cuma subset diagnosis yang paling sering
+// dipakai di klinik umum/gigi/anak (cocok dengan Poli seed di seedSampleClinicalData), supaya
+// dropdown autocomplete tetap relevan. Dokter tetap bebas isi MedicalRecord.icd10Code manual
+// dengan kode di luar daftar ini kalau perlu.
+const ICD10_CODES: { code: string; name: string }[] = [
+  // Saluran napas
+  { code: 'J00', name: 'Nasofaringitis akut (common cold)' },
+  { code: 'J02.9', name: 'Faringitis akut, tidak spesifik' },
+  { code: 'J03.9', name: 'Tonsilitis akut, tidak spesifik' },
+  { code: 'J01.9', name: 'Sinusitis akut, tidak spesifik' },
+  { code: 'J06.9', name: 'Infeksi saluran napas atas akut, tidak spesifik' },
+  { code: 'J20.9', name: 'Bronkitis akut, tidak spesifik' },
+  { code: 'J21.9', name: 'Bronkiolitis akut, tidak spesifik' },
+  { code: 'J18.9', name: 'Pneumonia, tidak spesifik' },
+  { code: 'J45.9', name: 'Asma, tidak spesifik' },
+  { code: 'J44.9', name: 'Penyakit paru obstruktif kronik, tidak spesifik' },
+  { code: 'R05', name: 'Batuk' },
+  { code: 'R06.0', name: 'Sesak napas' },
+  // Saluran cerna
+  { code: 'K29.7', name: 'Gastritis, tidak spesifik' },
+  { code: 'K30', name: 'Dispepsia' },
+  { code: 'K21.9', name: 'Penyakit refluks gastroesofagus tanpa esofagitis' },
+  { code: 'K25.9', name: 'Ulkus lambung, tidak spesifik' },
+  { code: 'K52.9', name: 'Gastroenteritis dan kolitis non-infeksi, tidak spesifik' },
+  { code: 'A09', name: 'Diare dan gastroenteritis diduga infeksi' },
+  { code: 'K59.0', name: 'Konstipasi' },
+  { code: 'R10.4', name: 'Nyeri perut lainnya dan tidak spesifik' },
+  { code: 'R11', name: 'Mual dan muntah' },
+  // Infeksi umum
+  { code: 'A90', name: 'Demam dengue' },
+  { code: 'A91', name: 'Demam berdarah dengue' },
+  { code: 'A00', name: 'Kolera' },
+  { code: 'A01.0', name: 'Demam tifoid' },
+  { code: 'B34.9', name: 'Infeksi virus, tidak spesifik' },
+  { code: 'B01.9', name: 'Varisela tanpa komplikasi' },
+  { code: 'B05.9', name: 'Campak tanpa komplikasi' },
+  { code: 'A37.9', name: 'Pertusis, tidak spesifik' },
+  { code: 'R50.9', name: 'Demam, tidak spesifik' },
+  // Kardiovaskular & metabolik
+  { code: 'I10', name: 'Hipertensi esensial (primer)' },
+  { code: 'E11.9', name: 'Diabetes melitus tipe 2 tanpa komplikasi' },
+  { code: 'E10.9', name: 'Diabetes melitus tipe 1 tanpa komplikasi' },
+  { code: 'E78.5', name: 'Hiperlipidemia, tidak spesifik' },
+  { code: 'E66.9', name: 'Obesitas, tidak spesifik' },
+  { code: 'E04.9', name: 'Goiter non-toksik, tidak spesifik' },
+  // Kulit
+  { code: 'L23.9', name: 'Dermatitis kontak alergi, penyebab tidak spesifik' },
+  { code: 'L30.9', name: 'Dermatitis, tidak spesifik' },
+  { code: 'L20.9', name: 'Dermatitis atopik, tidak spesifik' },
+  { code: 'B35.9', name: 'Dermatofitosis, tidak spesifik' },
+  { code: 'L08.9', name: 'Infeksi lokal kulit dan jaringan subkutan, tidak spesifik' },
+  { code: 'L50.9', name: 'Urtikaria, tidak spesifik' },
+  { code: 'L70.9', name: 'Akne, tidak spesifik' },
+  // Muskuloskeletal
+  { code: 'M54.5', name: 'Nyeri punggung bawah' },
+  { code: 'M25.5', name: 'Nyeri sendi' },
+  { code: 'M79.1', name: 'Mialgia' },
+  { code: 'M06.9', name: 'Artritis reumatoid, tidak spesifik' },
+  { code: 'M10.9', name: 'Gout, tidak spesifik' },
+  { code: 'M79.3', name: 'Panniculitis, tidak spesifik' },
+  // THT & mata
+  { code: 'H66.9', name: 'Otitis media, tidak spesifik' },
+  { code: 'H10.9', name: 'Konjungtivitis, tidak spesifik' },
+  { code: 'H61.2', name: 'Serumen (kotoran telinga)' },
+  // Gigi & mulut (Poli Gigi)
+  { code: 'K02.9', name: 'Karies gigi, tidak spesifik' },
+  { code: 'K04.0', name: 'Pulpitis' },
+  { code: 'K04.7', name: 'Abses periapikal tanpa fistula' },
+  { code: 'K05.0', name: 'Gingivitis akut' },
+  { code: 'K05.1', name: 'Gingivitis kronis' },
+  { code: 'K05.3', name: 'Periodontitis kronis' },
+  { code: 'K08.1', name: 'Kehilangan gigi karena kecelakaan/pencabutan/penyakit periodontal lokal' },
+  { code: 'K08.8', name: 'Gangguan gigi dan jaringan penyangga lainnya' },
+  { code: 'K13.7', name: 'Lesi mukosa mulut lainnya, tidak spesifik' },
+  { code: 'K12.0', name: 'Stomatitis aftosa berulang' },
+  // Anak (Poli Anak)
+  { code: 'P59.9', name: 'Ikterus neonatal, tidak spesifik' },
+  { code: 'P07.3', name: 'Bayi prematur lainnya' },
+  { code: 'R62.0', name: 'Keterlambatan tahap perkembangan' },
+  { code: 'Z00.1', name: 'Pemeriksaan kesehatan rutin anak' },
+  // Neuro & psikiatri
+  { code: 'G43.9', name: 'Migrain, tidak spesifik' },
+  { code: 'R51', name: 'Nyeri kepala' },
+  { code: 'G47.0', name: 'Insomnia' },
+  { code: 'F41.9', name: 'Gangguan cemas, tidak spesifik' },
+  { code: 'F32.9', name: 'Episode depresif, tidak spesifik' },
+  { code: 'R42', name: 'Pusing/vertigo' },
+  // Saluran kemih & kelamin
+  { code: 'N39.0', name: 'Infeksi saluran kemih, lokasi tidak spesifik' },
+  { code: 'N30.9', name: 'Sistitis, tidak spesifik' },
+  // Umum/lainnya
+  { code: 'R53', name: 'Malaise dan kelelahan' },
+  { code: 'R52.9', name: 'Nyeri, tidak spesifik' },
+  { code: 'T14.9', name: 'Cedera, tidak spesifik' },
+  { code: 'S00.9', name: 'Cedera superfisial kepala, tidak spesifik' },
+  { code: 'Z00.0', name: 'Pemeriksaan kesehatan umum' },
+];
+
+async function seedIcd10Codes() {
+  await prisma.icd10Code.createMany({ data: ICD10_CODES, skipDuplicates: true });
+}
 
 async function seedPermissions() {
   for (const permission of PERMISSIONS) {
@@ -179,6 +287,17 @@ async function seedSampleClinicalData(tenantId: string) {
         endTime: '12:00',
         patientQuota: 20,
       },
+    });
+  }
+
+  // Master Tarif contoh — ConsultationType gak punya unique constraint selain id, jadi idempotent
+  // lewat findFirst+create (pola sama seperti existingSchedule di atas), bukan upsert.
+  const existingConsultationType = await prisma.consultationType.findFirst({
+    where: { tenantId, name: 'Konsultasi Dokter Umum' },
+  });
+  if (!existingConsultationType) {
+    await prisma.consultationType.create({
+      data: { tenantId, name: 'Konsultasi Dokter Umum', basePrice: 50000 },
     });
   }
 }
@@ -377,6 +496,9 @@ async function main() {
     },
   });
   console.log(`Klinik: ${clinic.name} (${clinic.id})`);
+
+  console.log('Katalog kode ICD-10 (subset klinik umum/gigi/anak)...');
+  await seedIcd10Codes();
 
   console.log('RBAC (Permission & Role default)...');
   await seedPermissions();

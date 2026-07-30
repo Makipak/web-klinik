@@ -15,7 +15,7 @@ export class StaffService {
       where: { tenantId },
       include: {
         user: { select: { email: true, phone: true, createdAt: true } },
-        role: { select: { id: true, name: true } },
+        role: { select: { id: true, name: true, kind: true } },
       },
       orderBy: { fullName: 'asc' },
     });

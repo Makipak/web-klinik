@@ -1,6 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePatientProfileDto } from './dto/create-patient-profile.dto';
+import { UpdatePatientProfileDto } from './dto/update-patient-profile.dto';
 
 @Injectable()
 export class PatientsService {
@@ -80,5 +82,76 @@ export class PatientsService {
       patientProfileId: user.patientProfile!.id,
       isNewPatient: true,
     };
+  }
+
+  /// GET /patients/me — dipanggil patient-portal ProfilPage. `nik` di sini adalah versi
+  /// staff-verified (lihat visits.service.ts updatePatientNik), `nikSelfReported` klaim pasien
+  /// sendiri yang belum diverifikasi — FE menampilkan keduanya secara terpisah.
+  async getMyProfile(patientProfileId: string) {
+    const profile = await this.prisma.patientProfile.findUnique({
+      where: { id: patientProfileId },
+      include: { user: { select: { email: true, phone: true } } },
+    });
+    if (!profile) throw new NotFoundException('Profil pasien tidak ditemukan');
+
+    return {
+      id: profile.id,
+      fullName: profile.fullName,
+      dateOfBirth: profile.dateOfBirth,
+      gender: profile.gender,
+      email: profile.user.email,
+      phone: profile.user.phone,
+      nik: profile.nik,
+      nikSelfReported: profile.nikSelfReported,
+      bloodType: profile.bloodType,
+      address: profile.address,
+    };
+  }
+
+  /// PATCH /patients/me — pasien ubah profil miliknya sendiri, termasuk email/phone (di tabel
+  /// User, bukan PatientProfile — makanya butuh userId, bukan cuma patientProfileId). Kedua
+  /// update dijalankan dalam $transaction supaya atomic. `nik` (staff-verified) SENGAJA tidak
+  /// ada di DTO ini sama sekali — lihat UpdatePatientProfileDto.
+  async updateMyProfile(patientProfileId: string, userId: string, dto: UpdatePatientProfileDto) {
+    const { fullName, dateOfBirth, gender, email, phone, bloodType, address, nikSelfReported } = dto;
+
+    try {
+      const [user, profile] = await this.prisma.$transaction([
+        this.prisma.user.update({
+          where: { id: userId },
+          data: {
+            ...(email !== undefined && { email }),
+            ...(phone !== undefined && { phone }),
+          },
+        }),
+        this.prisma.patientProfile.update({
+          where: { id: patientProfileId },
+          data: {
+            ...(fullName !== undefined && { fullName }),
+            ...(dateOfBirth !== undefined && { dateOfBirth: new Date(dateOfBirth) }),
+            ...(gender !== undefined && { gender }),
+            ...(bloodType !== undefined && { bloodType }),
+            ...(address !== undefined && { address }),
+            ...(nikSelfReported !== undefined && { nikSelfReported }),
+          },
+        }),
+      ]);
+
+      return {
+        fullName: profile.fullName,
+        dateOfBirth: profile.dateOfBirth,
+        gender: profile.gender,
+        email: user.email,
+        phone: user.phone,
+        bloodType: profile.bloodType,
+        address: profile.address,
+        nikSelfReported: profile.nikSelfReported,
+      };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('Email atau No. HP tersebut sudah dipakai akun lain');
+      }
+      throw err;
+    }
   }
 }
