@@ -722,7 +722,42 @@ model RolePermission {
 }
 
 // ============================================================
-// 10. Audit Log (technical design doc §3.11)
+// 10. Blog (kontrak dari apps/public-site/app/blog/page.tsx — dibangun tim frontend duluan,
+// backend menyusul mengikuti persis). GLOBAL/platform-level (bukan tenant-scoped) — keputusan
+// implisit dari kontrak FE (BlogCategory/BlogPost tidak punya tenantId sama sekali) dan
+// belum ada mekanisme pemilihan klinik di UI-nya. Endpoint SENGAJA PUBLIK tanpa auth untuk
+// sekarang (keputusan user 2026-07-30) — siapa pun yang tahu URL bisa CRUD, cuma cocok
+// dipakai internal/testing, HARUS digerbang JWT staff sebelum production sungguhan.
+// ============================================================
+
+model BlogCategory {
+  id   String @id @default(uuid())
+  name String
+  slug String @unique
+
+  posts BlogPost[]
+}
+
+model BlogPost {
+  id           String   @id @default(uuid())
+  title        String
+  slug         String   @unique
+  categoryId   String
+  excerpt      String
+  content      String
+  thumbnailUrl String?
+  status       String   @default("draft") // "draft" | "published" — persis 2 string ini, lihat kontrak FE
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  category BlogCategory @relation(fields: [categoryId], references: [id])
+
+  @@index([categoryId])
+  @@index([status])
+}
+
+// ============================================================
+// 11. Audit Log (technical design doc §3.11)
 // ============================================================
 
 enum AuditActionType {

@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { BillingModule } from './billing/billing.module';
+import { BlogModule } from './blog/blog.module';
 import { ClinicsModule } from './clinics/clinics.module';
 import { DoctorsModule } from './doctors/doctors.module';
 import { Icd10Module } from './icd10/icd10.module';
@@ -35,6 +36,7 @@ import { VisitsModule } from './visits/visits.module';
     PharmacyModule,
     TransactionsModule,
     BillingModule,
+    BlogModule,
     // TODO: tambah feature modules di sini seiring pengembangan, misal: DashboardModule, SubscriptionModule
   ],
   controllers: [AppController],

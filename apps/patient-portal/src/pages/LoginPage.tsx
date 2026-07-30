@@ -148,6 +148,8 @@ export default function LoginPage() {
             Daftar di sini
           </Link>
         </p>
+        </div>
+      </div>
       </div>
     </main>
   );

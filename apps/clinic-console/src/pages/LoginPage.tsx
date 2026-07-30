@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faHospitalUser } from '@fortawesome/free-solid-svg-icons';
 import { useAuth } from '../auth/AuthContext';
 import heroImage from '../../src/assets/images/login-hero.jpg';
-import logoImage from '../../src/assets/images/logo.png';
+import logoImage from '../../src/assets/images/Logo.png';
 
 const ACCENT = '#0D47A1';
 const ACCENT_DARK = '#1866d4';
