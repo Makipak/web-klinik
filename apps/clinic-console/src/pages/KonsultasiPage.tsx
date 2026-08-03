@@ -21,12 +21,13 @@ interface QueueItem {
   queueNumber: number | null;
   paymentType: 'BPJS' | 'INSURANCE' | 'GENERAL';
   calledAt: string | null;
-  patient: { fullName: string; nik: string | null };
+  patient: { fullName: string; nik: string | null; patientNumber: string };
 }
 
 interface Medicine {
   id: string;
   name: string;
+  unitPrice: number;
 }
 
 interface ConsultationType {
@@ -333,7 +334,7 @@ function KonsultasiRow({
             )}
           </div>
           <p className="text-xs mt-1" style={{ color: MUTED }}>
-            {item.patient.nik ? `NIK: ${item.patient.nik} · ` : ''}{PAYMENT_LABEL[item.paymentType]}
+            No. Pasien {item.patient.patientNumber} · {item.patient.nik ? `NIK: ${item.patient.nik} · ` : ''}{PAYMENT_LABEL[item.paymentType]}
           </p>
           {callError && (
             <p className="flex items-center gap-1.5 text-xs font-medium text-[#C0392B] mt-1">
@@ -513,7 +514,7 @@ function KonsultasiRow({
                     >
                       {medicines.length === 0 && <option value="">Belum ada obat di stok</option>}
                       {medicines.map((m) => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
+                        <option key={m.id} value={m.id}>{m.name} — Rp {m.unitPrice.toLocaleString('id-ID')}</option>
                       ))}
                     </select>
                     <input

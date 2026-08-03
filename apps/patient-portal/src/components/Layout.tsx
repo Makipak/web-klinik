@@ -7,7 +7,7 @@ import { ACCENT, FONT_BODY, FONT_DISPLAY, INK, MUTED } from '../theme';
 const PUBLIC_SITE_URL = import.meta.env.VITE_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
 export default function Layout() {
-  const { patientName, logout } = useAuth();
+  const { patientName, patientNumber, logout } = useAuth();
   const navigate = useNavigate();
 
   function handleLogout() {
@@ -41,7 +41,14 @@ export default function Layout() {
           <Link to="/invoice" style={navLinkStyle}>Invoice</Link>
           <Link to="/profil" style={navLinkStyle}>Profil</Link>
           <a href={PUBLIC_SITE_URL} style={{ ...navLinkStyle, color: MUTED }}>Situs Utama</a>
-          <span style={{ color: MUTED }}>Halo, {patientName}</span>
+          <span style={{ color: MUTED }}>
+            Halo, {patientName}
+            {patientNumber && (
+              <span style={patientNumberBadgeStyle} title="Nomor Pasien">
+                No. Pasien {patientNumber}
+              </span>
+            )}
+          </span>
           <button onClick={handleLogout} style={logoutButtonStyle}>
             Keluar
           </button>
@@ -55,6 +62,17 @@ export default function Layout() {
 }
 
 const navLinkStyle: React.CSSProperties = { color: INK, textDecoration: 'none', fontWeight: 500 };
+
+const patientNumberBadgeStyle: React.CSSProperties = {
+  marginLeft: '0.5rem',
+  padding: '0.2rem 0.6rem',
+  borderRadius: 999,
+  background: '#F1F5F3',
+  color: ACCENT,
+  fontWeight: 700,
+  fontSize: '0.8125rem',
+  letterSpacing: '0.02em',
+};
 
 const logoutButtonStyle: React.CSSProperties = {
   padding: '0.5rem 1rem',

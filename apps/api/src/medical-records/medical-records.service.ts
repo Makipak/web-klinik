@@ -5,29 +5,27 @@ import { PrismaService } from '../prisma/prisma.service';
 export class MedicalRecordsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /// Cari pasien by NIK (persis) atau nama (mengandung, case-insensitive) → tampilkan rekam
-  /// medisnya DI TENANT INI SAJA (MedicalRecord.tenantId, konsisten kebijakan RM tenant-scoped
-  /// walau identitas pasien sendiri global — lihat catatan arsitektur di CLAUDE.md). NIK baru
-  /// bisa dicari kalau sudah pernah diisi staf saat check-in/registrasi walk-in (lihat
-  /// VisitsService.updatePatientNik) — pasien yang NIK-nya belum pernah diisi cuma bisa dicari
-  /// lewat nama.
-  async search(tenantId: string, query: string) {
+  /// Daftar semua MedicalRecord DI TENANT INI (RekamMedisPage tampilkan semua begitu halaman
+  /// dibuka, TIDAK perlu ketik apa pun dulu) — `query` opsional cuma buat MEMPERSEMPIT daftar
+  /// itu (cari pasien by NIK persis atau nama mengandung, case-insensitive), bukan syarat buat
+  /// nemuin data sama sekali. NIK baru bisa dicari kalau sudah pernah diisi staf saat
+  /// check-in/registrasi walk-in (lihat VisitsService.updatePatientNik) — pasien yang NIK-nya
+  /// belum pernah diisi cuma bisa dicari/tampil lewat nama.
+  async search(tenantId: string, query?: string) {
     const q = query?.trim();
-    if (!q || q.length < 2) return [];
+    const hasQuery = Boolean(q && q.length >= 2);
 
     const records = await this.prisma.medicalRecord.findMany({
       where: {
         tenantId,
-        patientProfile: {
-          OR: [{ nik: q }, { fullName: { contains: q, mode: 'insensitive' } }],
-        },
+        ...(hasQuery ? { patientProfile: { OR: [{ nik: q }, { fullName: { contains: q, mode: 'insensitive' } }] } } : {}),
       },
       include: {
-        patientProfile: { select: { fullName: true, nik: true } },
+        patientProfile: { select: { fullName: true, nik: true, patientNumber: true } },
         visit: { select: { visitDate: true } },
       },
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: 100,
     });
     if (records.length === 0) return [];
 
@@ -41,7 +39,7 @@ export class MedicalRecordsService {
       id: r.id,
       visitId: r.visitId,
       visitDate: r.visit.visitDate,
-      patient: { fullName: r.patientProfile.fullName, nik: r.patientProfile.nik },
+      patient: { fullName: r.patientProfile.fullName, nik: r.patientProfile.nik, patientNumber: r.patientProfile.patientNumber },
       doctor: doctorById.get(r.doctorId)?.fullName ?? null,
       chiefComplaint: r.chiefComplaint,
       diagnosis: r.diagnosis,

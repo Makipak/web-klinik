@@ -15,7 +15,7 @@ interface PendingItem {
   dosage: string;
   quantity: number;
   status: string;
-  medicine: { id: string; name: string };
+  medicine: { id: string; name: string; unitPrice: number };
   patient: { fullName: string };
   doctor: string | null;
 }
@@ -188,7 +188,9 @@ export default function FarmasiPage() {
                 <div key={r.id} className="px-6 py-4 flex items-center justify-between gap-4">
                   <div>
                     <p className="text-sm font-semibold" style={{ color: INK }}>{r.patient.fullName}</p>
-                    <p className="text-xs mt-0.5" style={{ color: MUTED }}>{r.medicine.name} · {r.quantity} · {r.dosage}</p>
+                    <p className="text-xs mt-0.5" style={{ color: MUTED }}>
+                      {r.medicine.name} · Rp {r.medicine.unitPrice.toLocaleString('id-ID')} · {r.quantity} · {r.dosage}
+                    </p>
                     <p className="text-xs" style={{ color: MUTED }}>{r.doctor ?? '-'}</p>
                   </div>
                   <button
@@ -323,7 +325,7 @@ export default function FarmasiPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr style={{ background: '#F8FAF9' }}>
-                  {['Nama Obat', 'Stok', 'Status'].map((h) => (
+                  {['Nama Obat', 'Harga', 'Stok', 'Status'].map((h) => (
                     <th key={h} className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: MUTED }}>{h}</th>
                   ))}
                 </tr>
@@ -332,6 +334,7 @@ export default function FarmasiPage() {
                 {medicines.map((m, i) => (
                   <tr key={m.id} style={{ borderTop: i === 0 ? 'none' : `1px solid ${BORDER}` }}>
                     <td className="px-6 py-4" style={{ color: INK }}>{m.name}</td>
+                    <td className="px-6 py-4" style={{ color: MUTED }}>Rp {m.unitPrice.toLocaleString('id-ID')}</td>
                     <td className="px-6 py-4" style={{ color: MUTED }}>{m.stock}</td>
                     <td className="px-6 py-4">
                       <span

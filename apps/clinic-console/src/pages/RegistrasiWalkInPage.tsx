@@ -35,6 +35,7 @@ interface PatientLookup {
   patientProfileId: string;
   fullName: string;
   nik: string | null;
+  patientNumber: string;
   lastBpjsCardNumber: string | null;
   lastInsurance: { provider: string; policyNumber: string } | null;
 }
@@ -52,6 +53,7 @@ export default function RegistrasiWalkInPage() {
   const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [queueNumber, setQueueNumber] = useState<number | null>(null);
+  const [patientNumber, setPatientNumber] = useState<string | null>(null);
 
   const [poliList, setPoliList] = useState<Poli[]>([]);
   const [poliId, setPoliId] = useState('');
@@ -159,7 +161,7 @@ export default function RegistrasiWalkInPage() {
     setNik('');
     setBpjsCardNumber(''); setSepNumber(''); setReferralNumber('');
     setInsuranceProvider(''); setPolicyNumber(''); setReturningPatient(null);
-    setSubmitStatus('idle'); setSubmitError(''); setSubmitted(false); setQueueNumber(null);
+    setSubmitStatus('idle'); setSubmitError(''); setSubmitted(false); setQueueNumber(null); setPatientNumber(null);
   };
 
   const handleSubmit = async () => {
@@ -211,6 +213,7 @@ export default function RegistrasiWalkInPage() {
 
       setSubmitStatus('idle');
       setQueueNumber(visitData?.queueNumber ?? null);
+      setPatientNumber(data?.patientNumber ?? null);
       setSubmitted(true);
     } catch (err) {
       setSubmitStatus('error');
@@ -224,7 +227,10 @@ export default function RegistrasiWalkInPage() {
         <div className="max-w-md text-center">
           <span className="mx-auto mb-6 grid h-16 w-16 place-items-center rounded-full bg-[#EAF7F1] text-[#0E9C93]"><CheckCircle2 size={32} /></span>
           <h2 className="mb-3 font-bold text-xl" style={{ color: INK }}>Pendaftaran berhasil</h2>
-          <p className="mb-4 text-sm text-[#5C6B7A]">Pasien <span className="font-semibold" style={{ color: INK }}>{name}</span> berhasil didaftarkan dan sudah check-in.</p>
+          <p className="mb-1 text-sm text-[#5C6B7A]">Pasien <span className="font-semibold" style={{ color: INK }}>{name}</span> berhasil didaftarkan dan sudah check-in.</p>
+          {patientNumber && (
+            <p className="mb-4 text-sm text-[#5C6B7A]">No. Pasien: <span className="font-semibold" style={{ color: INK }}>{patientNumber}</span></p>
+          )}
           {queueNumber !== null && (
             <div className="mb-8 inline-flex flex-col items-center rounded-2xl border border-[#E4EBF1] bg-[#F8FAFC] px-8 py-4">
               <span className="text-xs font-semibold uppercase tracking-wide text-[#8A9AAA]">Nomor Antrian</span>
@@ -255,7 +261,7 @@ export default function RegistrasiWalkInPage() {
             </div>
             {returningPatient && (
               <p className="mt-2 text-xs font-semibold" style={{ color: ACCENT }}>
-                Pasien terdaftar sebelumnya: {returningPatient.fullName}
+                Pasien terdaftar sebelumnya: {returningPatient.fullName} · No. Pasien {returningPatient.patientNumber}
               </p>
             )}
           </div>

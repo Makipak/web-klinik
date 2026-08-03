@@ -20,6 +20,7 @@ interface QueueItem {
   calledAt: string | null;
   visitDate: string;
   patientName: string;
+  patientNumber: string;
   doctor: { id: string; fullName: string } | null;
 }
 
@@ -124,7 +125,7 @@ export default function JadwalAntreanPage() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ background: '#F8FAF9' }}>
-                {['No', 'Nama Pasien', 'Dokter', 'Jam', 'Status'].map((h) => (
+                {['No', 'No. Pasien', 'Nama Pasien', 'Dokter', 'Jam', 'Status'].map((h) => (
                   <th key={h} className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: MUTED }}>{h}</th>
                 ))}
               </tr>
@@ -133,6 +134,7 @@ export default function JadwalAntreanPage() {
               {queue.map((row) => (
                 <tr key={row.id} style={{ borderTop: `1px solid ${BORDER}` }}>
                   <td className="px-6 py-4 font-semibold" style={{ color: INK }}>{row.queueNumber}</td>
+                  <td className="px-6 py-4" style={{ color: MUTED }}>{row.patientNumber}</td>
                   <td className="px-6 py-4" style={{ color: INK }}>{row.patientName}</td>
                   <td className="px-6 py-4" style={{ color: MUTED }}>{row.doctor?.fullName ?? '-'}</td>
                   <td className="px-6 py-4" style={{ color: MUTED }}>{formatJam(row.visitDate)}</td>

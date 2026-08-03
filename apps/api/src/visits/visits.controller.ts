@@ -54,6 +54,17 @@ export class VisitsController {
     return this.visitsService.getTenantTodaySummary(user.tenantId);
   }
 
+  /// Feed "Aktivitas Terbaru" Dashboard KPI CLINIC_ADMIN — lihat catatan cakupan di
+  /// VisitsService.getRecentActivity (bukan audit log lengkap).
+  @UseGuards(JwtAuthGuard)
+  @Get('tenant/recent-activity')
+  recentActivity(@CurrentUser() user: AuthenticatedUser) {
+    if (!user.tenantId) {
+      throw new ForbiddenException('Hanya staff klinik yang bisa mengakses ini');
+    }
+    return this.visitsService.getRecentActivity(user.tenantId);
+  }
+
   /// Antrean konsultasi milik DOKTER yang login (bukan lintas dokter seperti checkin-queue) —
   /// dipakai KonsultasiPage.
   @UseGuards(JwtAuthGuard)

@@ -69,7 +69,7 @@ export class PharmacyService {
       dosage: i.dosage,
       quantity: i.quantity,
       status: i.status,
-      medicine: { id: i.medicine.id, name: i.medicine.name },
+      medicine: { id: i.medicine.id, name: i.medicine.name, unitPrice: Number(i.medicine.unitPrice) },
       patient: { fullName: i.prescription.visit.patientProfile.fullName },
       doctor: doctorById.get(i.prescription.doctorId)?.fullName ?? null,
     }));

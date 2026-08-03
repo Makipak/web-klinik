@@ -36,6 +36,7 @@ export class PatientsService {
       fullName: user.patientProfile.fullName,
       dateOfBirth: user.patientProfile.dateOfBirth,
       nik: user.patientProfile.nik,
+      patientNumber: user.patientProfile.patientNumber,
       lastBpjsCardNumber: lastBpjs?.bpjsCardNumber ?? null,
       lastInsurance: lastInsurance
         ? { provider: lastInsurance.insuranceProvider, policyNumber: lastInsurance.policyNumber }
@@ -58,6 +59,7 @@ export class PatientsService {
       return {
         userId: existing.id,
         patientProfileId: existing.patientProfile.id,
+        patientNumber: existing.patientProfile.patientNumber,
         isNewPatient: false,
       };
     }
@@ -80,6 +82,7 @@ export class PatientsService {
     return {
       userId: user.id,
       patientProfileId: user.patientProfile!.id,
+      patientNumber: user.patientProfile!.patientNumber,
       isNewPatient: true,
     };
   }
@@ -105,6 +108,7 @@ export class PatientsService {
       nikSelfReported: profile.nikSelfReported,
       bloodType: profile.bloodType,
       address: profile.address,
+      patientNumber: profile.patientNumber,
     };
   }
 
@@ -146,6 +150,7 @@ export class PatientsService {
         bloodType: profile.bloodType,
         address: profile.address,
         nikSelfReported: profile.nikSelfReported,
+        patientNumber: profile.patientNumber,
       };
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

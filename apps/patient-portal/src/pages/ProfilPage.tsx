@@ -23,6 +23,7 @@ interface ProfileResponse {
   nikSelfReported: string | null;
   bloodType: string | null;
   address: string | null;
+  patientNumber: string;
 }
 
 interface FormState {
@@ -45,6 +46,7 @@ export default function ProfilPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [nik, setNik] = useState<string | null>(null);
+  const [patientNumber, setPatientNumber] = useState<string | null>(null);
 
   const [form, setForm] = useState<FormState>({
     fullName: '',
@@ -67,6 +69,7 @@ export default function ProfilPage() {
       if (!res.ok) throw new Error('Gagal memuat profil');
       const data: ProfileResponse = await res.json();
       setNik(data.nik);
+      setPatientNumber(data.patientNumber);
       setForm({
         fullName: data.fullName,
         dateOfBirth: toDateInputValue(data.dateOfBirth),
@@ -135,9 +138,14 @@ export default function ProfilPage() {
   return (
     <div style={{ maxWidth: 480 }}>
       <p style={eyebrowStyle}>Akun</p>
-      <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.5rem', fontWeight: 700, color: INK, margin: '0 0 1.5rem' }}>
+      <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: '1.5rem', fontWeight: 700, color: INK, margin: '0 0 0.5rem' }}>
         Profil Saya
       </h1>
+      {patientNumber && (
+        <p style={{ fontSize: '0.875rem', color: MUTED, margin: '0 0 1.5rem' }}>
+          No. Pasien: <strong style={{ color: INK, letterSpacing: '0.05em' }}>{patientNumber}</strong>
+        </p>
+      )}
 
       <form style={cardStyle} onSubmit={handleSubmit}>
         <label style={labelStyle}>

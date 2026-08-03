@@ -81,6 +81,14 @@ model PatientProfile {
   nik         String?  @unique
   gender      String? // untuk demografi dashboard (BRD 4.6)
 
+  /// Nomor pasien GLOBAL 6-digit (100000-999999) — identitas pendek yang gampang disebut/dicari,
+  /// BEDA dari nomor RM (itu per-klinik, belum ada modelnya) karena PatientProfile sendiri sudah
+  /// global (keputusan arsitektur #3 di CLAUDE.md). Sequential, di-generate dari Postgres sequence
+  /// `patient_number_seq` (mulai 100000) lewat dbgenerated — BUKAN Prisma autoincrement (itu Int,
+  /// field ini String supaya tampil apa adanya tanpa risiko leading-zero hilang). WAJIB ada di
+  /// setiap pasien (NOT NULL + unique), lihat migration buat backfill data lama.
+  patientNumber String @unique @default(dbgenerated("nextval('patient_number_seq')::text"))
+
   /// Golongan darah, self-reported lewat PATCH /patients/me — String? (bukan enum Prisma)
   /// konsisten dengan `gender` di atas, validasi fixed-set (A+/A-/B+/B-/AB+/AB-/O+/O-) di DTO.
   bloodType String?

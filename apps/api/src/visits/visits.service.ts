@@ -329,6 +329,14 @@ export class VisitsService {
       return acc;
     }, {});
 
+    // All-time (BUKAN cuma hari ini seperti field `today` di atas) — distinct patientProfileId
+    // yang pernah punya Visit di tenant ini, dipakai stat "Total Pasien" Dashboard KPI CLINIC_ADMIN.
+    const distinctPatients = await this.prisma.visit.findMany({
+      where: { tenantId },
+      distinct: ['patientProfileId'],
+      select: { patientProfileId: true },
+    });
+
     return {
       today: {
         total: visits.length,
@@ -342,7 +350,30 @@ export class VisitsService {
           GENERAL: byPaymentType['GENERAL'] ?? 0,
         },
       },
+      totalPatients: distinctPatients.length,
     };
+  }
+
+  /// Feed "Aktivitas Terbaru" buat Dashboard KPI CLINIC_ADMIN — Visit terbaru SE-TENANT (lintas
+  /// dokter, lintas status), diurutkan createdAt desc. BUKAN audit log lengkap (AuditLog belum
+  /// ada penulisnya sama sekali, lihat CLAUDE.md) — ini representasi "pendaftaran/kunjungan
+  /// pasien" dari tabel Visit yang memang sudah punya createdAt, bukan klaim mencakup semua
+  /// jenis aktivitas (mis. perubahan stok obat/Master Role tidak tercermin di sini).
+  async getRecentActivity(tenantId: string, limit = 8) {
+    const visits = await this.prisma.visit.findMany({
+      where: { tenantId },
+      include: { patientProfile: { select: { fullName: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+
+    return visits.map((v) => ({
+      id: v.id,
+      patientName: v.patientProfile.fullName,
+      status: v.status,
+      paymentType: v.paymentType,
+      createdAt: v.createdAt,
+    }));
   }
 
   /// Antrean check-in hari ini (status masih "scheduled") — dipakai CheckInPage staf Admin.
@@ -430,6 +461,7 @@ export class VisitsService {
       },
       patient: {
         fullName: v.patientProfile.fullName,
+        patientNumber: v.patientProfile.patientNumber,
         phone: v.patientProfile.user.phone,
         // true = pernah bikin akun+password (klaim akun via /auth/register atau daftar
         // langsung login patient-portal); false = masih murni guest (walk-in/public-site).
@@ -462,7 +494,7 @@ export class VisitsService {
 
     const visits = await this.prisma.visit.findMany({
       where: { doctorId: doctor.id, tenantId, status: 'ongoing', visitDate: { gte: startOfDay, lt: endOfDay } },
-      include: { patientProfile: { select: { fullName: true, nik: true } } },
+      include: { patientProfile: { select: { fullName: true, nik: true, patientNumber: true } } },
       orderBy: { queueNumber: 'asc' },
     });
 
@@ -471,7 +503,7 @@ export class VisitsService {
       queueNumber: v.queueNumber,
       paymentType: v.paymentType,
       calledAt: v.calledAt,
-      patient: { fullName: v.patientProfile.fullName, nik: v.patientProfile.nik },
+      patient: { fullName: v.patientProfile.fullName, nik: v.patientProfile.nik, patientNumber: v.patientProfile.patientNumber },
     }));
   }
 
@@ -513,7 +545,7 @@ export class VisitsService {
         queueNumber: { not: null },
         visitDate: { gte: startOfDay, lt: endOfDay },
       },
-      include: { patientProfile: { select: { fullName: true } } },
+      include: { patientProfile: { select: { fullName: true, patientNumber: true } } },
       orderBy: { queueNumber: 'asc' },
     });
     if (visits.length === 0) return [];
@@ -529,6 +561,7 @@ export class VisitsService {
       calledAt: v.calledAt,
       visitDate: v.visitDate,
       patientName: v.patientProfile.fullName,
+      patientNumber: v.patientProfile.patientNumber,
       doctor: doctorById.has(v.doctorId) ? { id: doctorById.get(v.doctorId)!.id, fullName: doctorById.get(v.doctorId)!.fullName } : null,
     }));
   }

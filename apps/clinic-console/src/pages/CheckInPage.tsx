@@ -28,6 +28,7 @@ interface QueueItem {
   };
   patient: {
     fullName: string;
+    patientNumber: string;
     phone: string | null;
     hasAccount: boolean;
     hasMedicalHistory: boolean;
@@ -216,6 +217,9 @@ function CheckInRow({
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-sm font-semibold" style={{ color: INK }}>{item.patient.fullName}</p>
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ background: '#F3F6F5', color: MUTED }}>
+              No. Pasien {item.patient.patientNumber}
+            </span>
             {item.patient.hasMedicalHistory && (
               <span
                 className="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"

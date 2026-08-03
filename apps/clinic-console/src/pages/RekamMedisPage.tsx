@@ -14,7 +14,7 @@ interface RecordRow {
   id: string;
   visitId: string;
   visitDate: string;
-  patient: { fullName: string; nik: string | null };
+  patient: { fullName: string; nik: string | null; patientNumber: string };
   doctor: string | null;
   chiefComplaint: string | null;
   diagnosis: string | null;
@@ -25,47 +25,44 @@ function formatTanggal(iso: string) {
   return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-// Cari pasien by NIK (persis) atau nama (mengandung) — NIK baru bisa dicari kalau sudah
-// pernah diisi staf saat check-in/registrasi walk-in. Hasil pencarian ini masih akan sepi
-// data buat sementara: modul Konsultasi (tempat dokter nulis diagnosis dsb ke MedicalRecord)
-// belum dibangun, jadi baru ada data kalau diisi manual/lewat integrasi lain.
+// Tampilkan SEMUA rekam medis di klinik ini begitu halaman dibuka — search box di bawah
+// cuma buat MEMPERSEMPIT daftar itu (by NIK persis atau nama mengandung), bukan syarat buat
+// nemuin data. NIK baru bisa dicari kalau sudah pernah diisi staf saat check-in/registrasi
+// walk-in.
 export default function RekamMedisPage() {
   const { accessToken } = useAuth();
   const authHeaders = useMemo(() => ({ Authorization: `Bearer ${accessToken}` }), [accessToken]);
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<RecordRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [searched, setSearched] = useState(false);
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setResults([]);
-      setSearched(false);
-      setError('');
-      return;
-    }
-
     let cancelled = false;
-    const timer = setTimeout(async () => {
+
+    const load = async () => {
       setLoading(true);
       setError('');
       try {
-        const res = await fetch(`${API_URL}/medical-records/search?query=${encodeURIComponent(trimmed)}`, { headers: authHeaders });
+        const url = trimmed.length >= 2
+          ? `${API_URL}/medical-records/search?query=${encodeURIComponent(trimmed)}`
+          : `${API_URL}/medical-records/search`;
+        const res = await fetch(url, { headers: authHeaders });
         const data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(data?.message ?? 'Gagal mencari rekam medis');
-        if (!cancelled) {
-          setResults(data);
-          setSearched(true);
-        }
+        if (!res.ok) throw new Error(data?.message ?? 'Gagal memuat rekam medis');
+        if (!cancelled) setResults(data);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Gagal mencari rekam medis');
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Gagal memuat rekam medis');
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }, 400); // debounce — jangan nembak API tiap ketikan
+    };
+
+    // Debounce cuma dipakai buat filter aktif (jangan nembak API tiap ketikan) — muat awal
+    // (query kosong) langsung tanpa jeda.
+    const timer = setTimeout(load, trimmed ? 400 : 0);
 
     return () => {
       cancelled = true;
@@ -85,7 +82,7 @@ export default function RekamMedisPage() {
           type="text"
           value={query}
           onChange={e => setQuery(e.target.value)}
-          placeholder="Cari nama atau NIK..."
+          placeholder="Cari nama atau NIK (opsional)..."
           className="w-full pl-9 pr-4 py-2.5 rounded-xl border text-sm outline-none"
           style={{ borderColor: BORDER }}
         />
@@ -99,12 +96,12 @@ export default function RekamMedisPage() {
         </p>
       )}
 
-      {!searched && !loading && query.trim().length < 2 && (
-        <p className="text-sm" style={{ color: MUTED }}>Ketik minimal 2 karakter nama, atau NIK lengkap, untuk mulai mencari.</p>
-      )}
-
-      {searched && !loading && results.length === 0 && !error && (
-        <p className="text-sm" style={{ color: MUTED }}>Tidak ada rekam medis yang cocok dengan "{query}" di klinik ini.</p>
+      {!loading && results.length === 0 && !error && (
+        <p className="text-sm" style={{ color: MUTED }}>
+          {query.trim().length >= 2
+            ? `Tidak ada rekam medis yang cocok dengan "${query}" di klinik ini.`
+            : 'Belum ada rekam medis di klinik ini.'}
+        </p>
       )}
 
       {results.length > 0 && (
@@ -112,7 +109,7 @@ export default function RekamMedisPage() {
           <table className="w-full text-sm">
             <thead>
               <tr style={{ background: '#F8FAF9' }}>
-                {['Nama Pasien', 'NIK', 'Tanggal', 'Diagnosis', 'Dokter'].map(h => (
+                {['Nama Pasien', 'No. Pasien', 'NIK', 'Tanggal', 'Diagnosis', 'Dokter'].map(h => (
                   <th key={h} className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: MUTED }}>{h}</th>
                 ))}
               </tr>
@@ -121,6 +118,7 @@ export default function RekamMedisPage() {
               {results.map((row, i) => (
                 <tr key={row.id} style={{ borderTop: i === 0 ? 'none' : `1px solid ${BORDER}` }}>
                   <td className="px-6 py-4 font-semibold" style={{ color: INK }}>{row.patient.fullName}</td>
+                  <td className="px-6 py-4" style={{ color: MUTED }}>{row.patient.patientNumber}</td>
                   <td className="px-6 py-4" style={{ color: MUTED }}>{row.patient.nik ?? '—'}</td>
                   <td className="px-6 py-4" style={{ color: MUTED }}>{formatTanggal(row.visitDate)}</td>
                   <td className="px-6 py-4" style={{ color: INK }}>
